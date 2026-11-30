@@ -56,12 +56,16 @@
 #include "CommonUtils/TreeStreamRedirector.h"
 #include "CommonUtils/StringUtils.h"
 #include "ReconstructionDataFormats/VtxTrackRef.h"
+#ifdef ENABLE_UPGRADES
 #include "ITS3Reconstruction/TopologyDictionary.h"
+#endif
 #include "DataFormatsITSMFT/TopologyDictionary.h"
 #include "MathUtils/Utils.h"
 #include "ITStracking/IOUtils.h"
 #include "ITSMFTTracking/MathUtils.h"
+#ifdef ENABLE_UPGRADES
 #include "ITS3Reconstruction/IOUtils.h"
+#endif
 #include "ITSMFTReconstruction/ChipMappingITS.h"
 #include "TPCCalibration/VDriftHelper.h"
 #include "TPCFastTransformPOD.h"
@@ -103,11 +107,15 @@ namespace
 DerivativeContext makeDerivativeContext(const FrameInfoExt& frame, const TrackD& trk)
 {
   const auto slopes = TrackSlopes::computeTrackSlopes(trk.getSnp(), trk.getTgl());
+#ifdef ENABLE_UPGRADES
   const bool isITS3 = o2::its3::constants::detID::isDetITS3(frame.cluster.getSensorID());
+#endif
   return {.detID = static_cast<int>(frame.label.det()),
           .volID = static_cast<int>(frame.label.id()),
+#ifdef ENABLE_UPGRADES
           .sensorID = isITS3 ? o2::its3::constants::detID::getSensorID(frame.cluster.getSensorID()) : -1,
           .layerID = isITS3 ? o2::its3::constants::detID::getDetID2Layer(frame.cluster.getSensorID()) : -1,
+#endif
           .measX = frame.x,
           .measAlpha = frame.alpha,
           .measZ = frame.cluster.getZ(),
@@ -2565,6 +2573,7 @@ void AlignmentSpec::finaliseCCDB(ConcreteDataMatcher& matcher, void* obj)
     }
     return;
   }
+#ifdef ENABLE_UPGRADES
   if (matcher == ConcreteDataMatcher("IT3", "CLUSDICT", 0)) {
     LOG(info) << "it3 cluster dictionary updated";
     if (mITS) {
@@ -2572,6 +2581,7 @@ void AlignmentSpec::finaliseCCDB(ConcreteDataMatcher& matcher, void* obj)
     }
     return;
   }
+#endif
   if (matcher == ConcreteDataMatcher("TRD", "CALVDRIFTEXB", 0)) {
     LOG(info) << "TRD CalVdriftExB updated";
     mTRD->setCalVdriftExB((const o2::trd::CalVdriftExB*)obj);
@@ -2588,6 +2598,11 @@ void AlignmentSpec::finaliseCCDB(ConcreteDataMatcher& matcher, void* obj)
 
 DataProcessorSpec getAlignmentSpec(GTrackID::mask_t srcTracks, GTrackID::mask_t detectors, const std::vector<DetID::mask_t>& detCombinations, bool cosmicsExt, bool useMC, bool withITS3, bool requestCTPLumi, o2::align::OutputEnum out, bool itsStag)
 {
+#ifndef ENABLE_UPGRADES
+  if (withITS3) {
+    LOGP(fatal, "ITS3 alignment requires ENABLE_UPGRADES");
+  }
+#endif
   auto dataRequest = std::make_shared<DataRequest>();
   dataRequest->setITSPerLayer(itsStag);
   std::shared_ptr<o2::base::GRPGeomRequest> ggRequest{nullptr};
@@ -2598,9 +2613,12 @@ DataProcessorSpec getAlignmentSpec(GTrackID::mask_t srcTracks, GTrackID::mask_t 
       dataRequest->requestCosmicExtTracks(useMC);
     } else {
       dataRequest->requestTracks(srcTracks, useMC);
+#ifdef ENABLE_UPGRADES
       if (withITS3) {
         dataRequest->requestIT3Clusters(useMC);
-      } else {
+      } else
+#endif
+      {
         dataRequest->requestClusters(detectors, useMC);
       }
       if (requestCTPLumi) {

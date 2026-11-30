@@ -12,10 +12,13 @@
 #include "O2Align/DOFSet.h"
 #include "O2Align/AlignmentTypes.h" // RSTODO this is just for legendrePols, get rid of it
 #include "O2Align/Detector.h"       // for the detector index of the derivative context
+#ifdef ENABLE_UPGRADES
 #include "ITS3Base/SpecsV2.h"       // RSTODO try to get rid of this dependence
+#endif
 #include "CommonConstants/MathConstants.h"
 #include "DataFormatsTPC/Constants.h"
 #include <format>
+#include <stdexcept>
 
 namespace o2::align
 {
@@ -83,10 +86,14 @@ void RigidBodyDOFSet::fillDerivatives(const DerivativeContext& ctx, Eigen::Ref<E
 
 std::pair<double, double> LegendreDOFSet::getSensorPhiBorders(int sensorID, double radius)
 {
+#ifdef ENABLE_UPGRADES
   const bool isTop = sensorID % 2 == 0;
   const double gapPhi = std::asin(o2::its3::constants::equatorialGap / 2. / radius);
   return {o2::math_utils::to02Pid(((isTop ? 0. : 1.) * o2::constants::math::PI) + gapPhi),
           o2::math_utils::to02Pid(((isTop ? 1. : 2.) * o2::constants::math::PI) - gapPhi)};
+#else
+  throw std::logic_error("ITS3 deformation DOFs require ENABLE_UPGRADES");
+#endif
 }
 
 double LegendreDOFSet::getSensorPhiWidth(int sensorID, double radius)
@@ -98,15 +105,20 @@ double LegendreDOFSet::getSensorPhiWidth(int sensorID, double radius)
 
 std::pair<double, double> LegendreDOFSet::computeUV(double gloX, double gloY, double gloZ, int sensorID, double radius)
 {
+#ifdef ENABLE_UPGRADES
   const double phi = o2::math_utils::to02Pid(std::atan2(gloY, gloX));
   const auto [phiBorder1, phiBorder2] = getSensorPhiBorders(sensorID, radius);
   const double u = (((phi - phiBorder1) * 2.) / (phiBorder2 - phiBorder1)) - 1.;
   const double v = ((2. * gloZ + o2::its3::constants::segment::lengthSensitive) / o2::its3::constants::segment::lengthSensitive) - 1.;
   return {u, v};
+#else
+  throw std::logic_error("ITS3 deformation DOFs require ENABLE_UPGRADES");
+#endif
 }
 
 void LegendreDOFSet::fillDerivatives(const DerivativeContext& ctx, Eigen::Ref<Eigen::MatrixXd> out) const
 {
+#ifdef ENABLE_UPGRADES
   validateDerivativeOutput(out);
   if (ctx.sensorID < 0 || ctx.layerID < 0) {
     throw std::invalid_argument("LegendreDOFSet requires an ITS3 measurement context");
@@ -149,10 +161,14 @@ void LegendreDOFSet::fillDerivatives(const DerivativeContext& ctx, Eigen::Ref<Ei
       ++idx;
     }
   }
+#else
+  throw std::logic_error("ITS3 deformation DOFs require ENABLE_UPGRADES");
+#endif
 }
 
 void InextensionalDOFSet::fillDerivatives(const DerivativeContext& ctx, Eigen::Ref<Eigen::MatrixXd> out) const
 {
+#ifdef ENABLE_UPGRADES
   validateDerivativeOutput(out);
   if (ctx.layerID < 0) {
     throw std::invalid_argument("InextensionalDOFSet requires an ITS3 measurement context");
@@ -186,6 +202,9 @@ void InextensionalDOFSet::fillDerivatives(const DerivativeContext& ctx, Eigen::R
 
   out(0, betaIdx()) = -phi - ctx.dydx;
   out(1, betaIdx()) = -ctx.dzdx;
+#else
+  throw std::logic_error("ITS3 deformation DOFs require ENABLE_UPGRADES");
+#endif
 }
 
 void TPCVDriftDOFSet::fillDerivatives(const DerivativeContext& ctx, Eigen::Ref<Eigen::MatrixXd> out) const
