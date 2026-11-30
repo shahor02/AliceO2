@@ -13,7 +13,7 @@
 #include "O2Align/AlignmentTypes.h" // RSTODO this is just for legendrePols, get rid of it
 #include "O2Align/Detector.h"       // for the detector index of the derivative context
 #ifdef ENABLE_UPGRADES
-#include "ITS3Base/SpecsV2.h"       // RSTODO try to get rid of this dependence
+#include "ITS3Base/SpecsV2.h" // RSTODO try to get rid of this dependence
 #endif
 #include "CommonConstants/MathConstants.h"
 #include "DataFormatsTPC/Constants.h"
