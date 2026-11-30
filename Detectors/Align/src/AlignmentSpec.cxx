@@ -587,8 +587,8 @@ bool AlignmentSpec::getCosmicHitAvailability(const o2::dataformats::TrackCosmics
 bool AlignmentSpec::canFormDetCombination(DetID::mask_t available) const
 {
   return mDetCombinations.empty() || std::any_of(mDetCombinations.begin(), mDetCombinations.end(), [&](auto required) {
-    return (available & required) == required;
-  });
+           return (available & required) == required;
+         });
 }
 
 // Collect both legs with track-dependent quantities evaluated from their references. Drop only the points
@@ -1126,7 +1126,7 @@ void AlignmentSpec::initOnFirstTF()
   }
   if (mTRD) {
     mTRD->initCalib();
-  }  
+  }
   if (!mOutOpt[o2::alignrs::OutputOpt::MilleRes] && !mCosmicsExt) { // the vertexer is not used for cosmics
     initVertexer();
   }
@@ -1640,8 +1640,8 @@ bool AlignmentSpec::fillGBLPoints(Track& resTrack, int ipStart, bool skipFirstMe
   track::TrackLTIntegral lt;
   lt.setTimeNotNeeded();
   bool inverted = false; // cosmics: the parametrisation was inverted at resTrack.invertAt
-  float prevMsErr = 0.f;  // scattering angle on the previous GBL point (0: none)
-  TrackD prevTrk;         // track at the previous GBL point
+  float prevMsErr = 0.f; // scattering angle on the previous GBL point (0: none)
+  TrackD prevTrk;        // track at the previous GBL point
   for (int ip = ipStart; ip < np; ++ip) {
     const auto& frame = resTrack.info[ip];
     if (!frame.isValid()) {
