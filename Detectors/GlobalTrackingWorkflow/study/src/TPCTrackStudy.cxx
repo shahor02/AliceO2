@@ -31,6 +31,11 @@
 #include "TPCBase/ParameterElectronics.h"
 #include "CommonUtils/TreeStreamRedirector.h"
 #include "Steer/MCKinematicsReader.h"
+#include "GlobalTrackingStudy/TPCClusterSearch.h"
+#include <algorithm>
+#ifdef WITH_OPENMP
+#include <omp.h>
+#endif
 
 namespace o2::trackstudy
 {
@@ -61,6 +66,7 @@ class TPCTrackStudySpec final : public Task
 
  private:
   void updateTimeDependentParams(ProcessingContext& pc);
+  void checkClusterSearch();
   std::shared_ptr<DataRequest> mDataRequest;
   std::shared_ptr<o2::base::GRPGeomRequest> mGGCCDBRequest;
   o2::tpc::VDriftHelper mTPCVDriftHelper{};
@@ -74,6 +80,9 @@ class TPCTrackStudySpec final : public Task
   int mTFCount = -1;
   bool mUseR = false;
   bool mRepRef = false;
+  bool mCheckClusSearch = false;
+  int mClusSearchThreads = 1;
+  o2::tpc::TPCClusterSearch mClusSearch;
   std::unique_ptr<o2::utils::TreeStreamRedirector> mDBGOut;
   std::unique_ptr<o2::utils::TreeStreamRedirector> mDBGOutCl;
   float mITSROFrameLengthMUS = 0.;
@@ -100,6 +109,8 @@ void TPCTrackStudySpec::init(InitContext& ic)
   mUseGPUModel = ic.options().get<bool>("use-gpu-fitter");
   mTFStart = ic.options().get<int>("tf-start");
   mTFEnd = ic.options().get<int>("tf-end");
+  mCheckClusSearch = ic.options().get<bool>("check-clus-search");
+  mClusSearchThreads = std::max(1, ic.options().get<int>("clus-search-threads"));
   if (mXRef < 0.) {
     mXRef = 0.;
   }
@@ -152,6 +163,9 @@ void TPCTrackStudySpec::process(o2::globaltracking::RecoContainer& recoData)
   mTPCClusterIdxStruct = &recoData.inputsTPCclusters->clusterIndex;
   mTPCRefitterShMap = recoData.clusterShMapTPC;
   mTPCRefitterOccMap = recoData.occupancyMapTPC;
+  if (mCheckClusSearch) {
+    checkClusterSearch();
+  }
 
   std::vector<o2::InteractionTimeRecord> intRecs;
   if (mUseMC) { // extract MC tracks
@@ -395,6 +409,118 @@ void TPCTrackStudySpec::finaliseCCDB(ConcreteDataMatcher& matcher, void* obj)
   }
 }
 
+void TPCTrackStudySpec::checkClusterSearch()
+{
+  // validate TPCClusterSearch: for every cluster of every TPC track, query the corrected position of this cluster
+  // (for the track time) and check that the cluster itself is found; compare to the brute-force search for a subsample
+  // and check that the multi-threaded queries give identical results
+  struct Query {
+    int sector = 0, row = 0;
+    float tMUS = 0.f, y = 0.f, z = 0.f;
+    uint32_t id = 0;
+  };
+  const float tb2mus = 8 * o2::constants::lhc::LHCBunchSpacingMUS;
+  std::vector<Query> queries;
+  for (const auto& tr : mTPCTracksArray) {
+    if (tr.hasBothSidesClusters()) {
+      continue;
+    }
+    for (int ic = 0; ic < tr.getNClusters(); ic++) {
+      uint8_t sector, row;
+      const auto& cl = tr.getCluster(mTPCTrackClusIdx, ic, *mTPCClusterIdxStruct, sector, row);
+      Query q{sector, row, tr.getTime0() * tb2mus, 0.f, 0.f, uint32_t(&cl - mTPCClusterIdxStruct->clustersLinear)};
+      float x;
+      mTPCCorrMaps->Transform(sector, row, cl.getPad(), cl.getTime(), x, q.y, q.z, tr.getTime0());
+      queries.push_back(q);
+    }
+  }
+  TStopwatch sw;
+  auto sett = mClusSearch.getSettings();
+  sett.nThreads = mClusSearchThreads;
+  mClusSearch.setSettings(sett);
+  sw.Start();
+  mClusSearch.init(*mTPCClusterIdxStruct, *mTPCCorrMaps);
+  sw.Stop();
+  const double tInit = sw.CpuTime();
+
+  // 1) self-finding efficiency with a small window, serial
+  const float dSmall = 0.05f, dLarge = 1.5f;
+  std::vector<uint32_t> found;
+  size_t nFoundSelf = 0, nFoundTot = 0;
+  sw.Start();
+  for (const auto& q : queries) {
+    nFoundTot += mClusSearch.find(q.sector, q.row, q.tMUS, q.y, q.z, dSmall, dSmall, found);
+    nFoundSelf += std::find(found.begin(), found.end(), q.id) != found.end();
+  }
+  sw.Stop();
+  const double tSmall = sw.CpuTime();
+
+  // 2) large window: serial reference and multi-threaded results
+  std::vector<std::vector<uint32_t>> resSerial(queries.size()), resMT(queries.size());
+  sw.Start();
+  for (size_t iq = 0; iq < queries.size(); iq++) {
+    const auto& q = queries[iq];
+    mClusSearch.find(q.sector, q.row, q.tMUS, q.y, q.z, dLarge, dLarge, resSerial[iq]);
+  }
+  sw.Stop();
+  const double tLarge = sw.CpuTime();
+  sw.Start();
+#ifdef WITH_OPENMP
+#pragma omp parallel for schedule(dynamic, 64) num_threads(mClusSearchThreads)
+#endif
+  for (size_t iq = 0; iq < queries.size(); iq++) {
+    const auto& q = queries[iq];
+    mClusSearch.find(q.sector, q.row, q.tMUS, q.y, q.z, dLarge, dLarge, resMT[iq]);
+  }
+  sw.Stop();
+  const double tLargeMTReal = sw.RealTime();
+  size_t nMTMismatch = 0;
+  for (size_t iq = 0; iq < queries.size(); iq++) {
+    nMTMismatch += resSerial[iq] != resMT[iq];
+  }
+
+  // 3) brute force on a subsample
+  const size_t bfStep = std::max(size_t(1), queries.size() / 2000);
+  size_t nBF = 0, nBFMismatch = 0, nBFMissed = 0, nBFExtra = 0;
+  std::vector<uint32_t> bf;
+  sw.Start();
+  for (size_t iq = 0; iq < queries.size(); iq += bfStep) {
+    const auto& q = queries[iq];
+    bf.clear();
+    const float vtb = q.tMUS / tb2mus;
+    const uint32_t off = mTPCClusterIdxStruct->clusterOffset[q.sector][q.row];
+    for (uint32_t ic = 0; ic < mTPCClusterIdxStruct->nClusters[q.sector][q.row]; ic++) {
+      const auto& cl = mTPCClusterIdxStruct->clusters[q.sector][q.row][ic];
+      float x, y, z;
+      mTPCCorrMaps->Transform(q.sector, q.row, cl.getPad(), cl.getTime(), x, y, z, vtb);
+      if (std::abs(y - q.y) <= dLarge && std::abs(z - q.z) <= dLarge) {
+        bf.push_back(off + ic);
+      }
+    }
+    auto srch = resSerial[iq];
+    std::sort(srch.begin(), srch.end());
+    std::sort(bf.begin(), bf.end());
+    nBF++;
+    if (srch != bf) {
+      nBFMismatch++;
+      std::vector<uint32_t> diff;
+      std::set_difference(bf.begin(), bf.end(), srch.begin(), srch.end(), std::back_inserter(diff));
+      nBFMissed += diff.size();
+      diff.clear();
+      std::set_difference(srch.begin(), srch.end(), bf.begin(), bf.end(), std::back_inserter(diff));
+      nBFExtra += diff.size();
+    }
+  }
+  sw.Stop();
+  const double tBF = sw.CpuTime();
+  const double nq = std::max(size_t(1), queries.size());
+  LOGP(info, "TPCClusterSearch check: {} clusters, init {:.3f} s ({} threads), {} queries", mTPCClusterIdxStruct->nClustersTotal, tInit, mClusSearchThreads, queries.size());
+  LOGP(info, "  window {} cm: self-found {} of {} ({:.6f}), <found>={:.2f}, {:.3f} us/query", dSmall, nFoundSelf, queries.size(), nFoundSelf / nq, nFoundTot / nq, tSmall / nq * 1e6);
+  LOGP(info, "  window {} cm: {:.3f} us/query serial, {:.3f} s real time with {} threads, MT mismatches: {}", dLarge, tLarge / nq * 1e6, tLargeMTReal, mClusSearchThreads, nMTMismatch);
+  LOGP(info, "  brute force on {} queries: {:.3f} us/query, mismatches: {} (missed {}, extra {}), speed-up {:.1f}", nBF, tBF / std::max(size_t(1), nBF) * 1e6, nBFMismatch, nBFMissed, nBFExtra,
+       nBF ? (tBF / nBF) / (tLarge / nq) : 0.);
+}
+
 DataProcessorSpec getTPCTrackStudySpec(GTrackID::mask_t srcTracks, GTrackID::mask_t srcClusters, bool useMC)
 {
   std::vector<OutputSpec> outputs;
@@ -406,6 +532,8 @@ DataProcessorSpec getTPCTrackStudySpec(GTrackID::mask_t srcTracks, GTrackID::mas
     {"tf-end", VariantType::Int, 999999999, {"last TF to process"}},
     {"use-gpu-fitter", VariantType::Bool, false, {"use GPU track model for refit instead of TrackParCov"}},
     {"repeat-ini-ref", VariantType::Bool, false, {"store ini-refit param with every moved track"}},
+    {"check-clus-search", VariantType::Bool, false, {"validate and benchmark TPCClusterSearch helper on the track clusters"}},
+    {"clus-search-threads", VariantType::Int, 1, {"number of threads for the TPCClusterSearch check"}},
     {"use-r-as-x", VariantType::Bool, false, {"Use radius instead of target sector X"}}};
   auto dataRequest = std::make_shared<DataRequest>();
 

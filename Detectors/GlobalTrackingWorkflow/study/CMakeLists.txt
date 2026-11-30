@@ -24,7 +24,7 @@ o2_add_library(GlobalTrackingStudy
                        src/TrackInfoExt.cxx
                        src/TrackMCStudyConfig.cxx
                        src/TrackMCStudyTypes.cxx
-                       src/TPCClusSelector.cxx
+                       src/TPCClusterSearch.cxx
                        src/CheckResidSpec.cxx
                        src/CheckResidConfig.cxx
                        src/HistoManager.cxx
