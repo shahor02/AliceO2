@@ -17,7 +17,7 @@
 #include "DataFormatsTPC/Constants.h"
 #include <format>
 
-namespace o2::alignrs
+namespace o2::align
 {
 
 double* DOFSet::gParVals = nullptr;
@@ -115,8 +115,8 @@ void LegendreDOFSet::fillDerivatives(const DerivativeContext& ctx, Eigen::Ref<Ei
   const double gloX = ctx.measX * std::cos(ctx.measAlpha);
   const double gloY = ctx.measX * std::sin(ctx.measAlpha);
   const auto [u, v] = computeUV(gloX, gloY, ctx.measZ, ctx.sensorID, o2::its3::constants::radii[ctx.layerID]);
-  const auto pu = o2::alignrs::legendrePols(mOrder, u);
-  const auto pv = o2::alignrs::legendrePols(mOrder, v);
+  const auto pu = o2::align::legendrePols(mOrder, u);
+  const auto pv = o2::align::legendrePols(mOrder, v);
   const double phiWidth = getSensorPhiWidth(ctx.sensorID, o2::its3::constants::radii[ctx.layerID]);
 
   // same intergration as `evaluateLegendreShift' but now for each order separateley
@@ -128,7 +128,7 @@ void LegendreDOFSet::fillDerivatives(const DerivativeContext& ctx, Eigen::Ref<Ei
     const double half = 0.5 * u;
     for (int iq = 0; iq < 8; ++iq) {
       const double up = mid + (half * x[iq]);
-      const auto puQ = o2::alignrs::legendrePols(mOrder, up);
+      const auto puQ = o2::align::legendrePols(mOrder, up);
       int idx = 0;
       for (int i = 0; i <= mOrder; ++i) {
         for (int j = 0; j <= i; ++j) {
@@ -212,4 +212,4 @@ void MeanVertexDOFSet::fillDerivatives(const DerivativeContext& /*ctx*/, Eigen::
   throw std::logic_error("MeanVertexDOFSet derivatives are set by the mean vertex constraint, not by the measurement chain");
 }
 
-} // namespace o2::alignrs
+} // namespace o2::align

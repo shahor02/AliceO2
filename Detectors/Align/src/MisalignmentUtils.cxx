@@ -28,7 +28,7 @@
 #include "O2Align/DOFSet.h"
 #include "O2Align/Volume.h"
 
-namespace o2::alignrs
+namespace o2::align
 {
 
 namespace
@@ -410,4 +410,4 @@ MisalignmentShift evaluateInextensionalShift(const SensorMisalignment& sensor, c
   return shift;
 }
 
-} // namespace o2::alignrs
+} // namespace o2::align

@@ -37,7 +37,7 @@
 #include "ITSBase/GeometryTGeo.h"
 #include "DetectorsBase/Propagator.h"
 
-namespace o2::alignrs
+namespace o2::align
 {
 
 // Convert a compact cluster to the point in the tracking frame of its sensor, with the extra errors and,
@@ -703,4 +703,4 @@ int DetectorITS::getMinCosmicMeasurements() const
   return Params::Instance().minITSClsTrack;
 }
 
-} // namespace o2::alignrs
+} // namespace o2::align

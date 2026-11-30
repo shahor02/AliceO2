@@ -132,10 +132,10 @@ The local frames in which the DOFs of each level are defined are drawn, parent â
 [doc/local_frames_TOF.pdf](doc/local_frames_TOF.pdf): the DOF axes (TX, TY, TZ) are solid, the TGeo axes of the same
 volume dashed. They differ in orientation only for the TRD chambers (DOF frame: X radial, Y rÏ†, Z along the beam) and in
 position for the ITS chips (DOF frame = embedded sensor layer). The plots are produced by
-[scripts/drawLocalFrames.C](scripts/drawLocalFrames.C), which needs `libO2AlignRS` loaded (the `Sensor*` classes define the frames):
+[scripts/drawLocalFrames.C](scripts/drawLocalFrames.C), which needs `libO2Align` loaded (the `Sensor*` classes define the frames):
 
 ```bash
-root -l -e 'gSystem->Load("libO2AlignRS")' -e '.L drawLocalFrames.C+' \
+root -l -e 'gSystem->Load("libO2Align")' -e '.L drawLocalFrames.C+' \
      -e 'drawLocalFrames("o2sim_geometry-aligned.root", {"TRD/sm02/st4/pl1","TRD/sm00/st1/pl1"})'
 ```
 
