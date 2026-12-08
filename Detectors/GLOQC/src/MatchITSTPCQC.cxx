@@ -1172,8 +1172,8 @@ bool MatchITSTPCQC::refitV0(const o2::dataformats::V0Index& id, o2::dataformats:
   if (svparam.mTPCTrackPhotonTune && isTPConly) {
     mFitterV0.setMaxDZIni(svparam.mTPCTrackMaxDZIni);
     mFitterV0.setMaxDXYIni(svparam.mTPCTrackMaxDXYIni);
-    mFitterV0.setMaxChi2(svparam.mTPCTrackMaxChi2);
-    mFitterV0.setCollinear(true);
+    mFitterV0.setMaxChi2(svparam.getTPCPhotonMaxChi2());
+    mFitterV0.setCollinearMode(svparam.mCollinearType);
   }
   int nCand = mFitterV0.process(seedP, seedN);
   if (svparam.mTPCTrackPhotonTune && isTPConly) { // restore
@@ -1181,7 +1181,7 @@ bool MatchITSTPCQC::refitV0(const o2::dataformats::V0Index& id, o2::dataformats:
     mFitterV0.setMaxDZIni(svparam.maxDZIni);
     mFitterV0.setMaxDXYIni(svparam.maxDXYIni);
     mFitterV0.setMaxChi2(svparam.maxChi2);
-    mFitterV0.setCollinear(false);
+    mFitterV0.setCollinearMode(o2::vertexing::DCAFitterN<2>::CollinearOff);
   }
   if (nCand == 0) { // discard this pair
     return false;

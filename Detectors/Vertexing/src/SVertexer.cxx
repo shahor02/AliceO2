@@ -298,6 +298,10 @@ void SVertexer::updateTimeDependentParams()
     if (mSVParams->mExcludeTPCtracks && !mRecoCont->isTrackSourceLoaded(GIndex::TPC)) {
       LOGP(fatal, "TPC tracks requested but not provided");
     }
+    if (mSVParams->mCollinearType < int(DCAFitterN<2>::CollinearSeed) || mSVParams->mCollinearType > int(DCAFitterN<2>::CollinearConstrained)) {
+      LOGP(fatal, "svertexer.mCollinearType={} is invalid, allowed: {} (Seed), {} (Penalty), {} (Constrained)", mSVParams->mCollinearType,
+           int(DCAFitterN<2>::CollinearSeed), int(DCAFitterN<2>::CollinearPenalty), int(DCAFitterN<2>::CollinearConstrained));
+    }
     // precalculated selection cuts
     mMinR2ToMeanVertex = mSVParams->minRToMeanVertex * mSVParams->minRToMeanVertex;
     mMaxR2ToMeanVertexCascV0 = mSVParams->maxRToMeanVertexCascV0 * mSVParams->maxRToMeanVertexCascV0;
@@ -678,8 +682,8 @@ bool SVertexer::checkV0(const TrackCand& seedP, const TrackCand& seedN, int iP, 
     // Setup looser cuts for the DCAFitter
     fitterV0.setMaxDZIni(mSVParams->mTPCTrackMaxDZIni);
     fitterV0.setMaxDXYIni(mSVParams->mTPCTrackMaxDXYIni);
-    fitterV0.setMaxChi2(mSVParams->mTPCTrackMaxChi2);
-    fitterV0.setCollinear(true);
+    fitterV0.setMaxChi2(mSVParams->getTPCPhotonMaxChi2());
+    fitterV0.setCollinearMode(mSVParams->mCollinearType);
   }
 
   // feed DCAFitter
@@ -689,7 +693,7 @@ bool SVertexer::checkV0(const TrackCand& seedP, const TrackCand& seedN, int iP, 
     fitterV0.setMaxDZIni(mSVParams->maxDZIni);
     fitterV0.setMaxDXYIni(mSVParams->maxDXYIni);
     fitterV0.setMaxChi2(mSVParams->maxChi2);
-    fitterV0.setCollinear(false);
+    fitterV0.setCollinearMode(DCAFitterN<2>::CollinearOff);
   }
 
   if (nCand == 0) { // discard this pair
