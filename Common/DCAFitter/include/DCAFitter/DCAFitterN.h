@@ -21,6 +21,7 @@
 #include "ReconstructionDataFormats/HelixHelper.h"
 #include "DetectorsBase/Propagator.h"
 #include "MathUtils/Cartesian.h"
+#include "MathUtils/Utils.h"
 #include "ReconstructionDataFormats/Track.h"
 
 namespace o2
@@ -175,8 +176,18 @@ class DCAFitterN
     FailInv2ndDeriv, // inversion of 2nd derivatives failed
     FailCorrTracks,  // correction of tracks to updated x failed
     FailCloserAlt,   // alternative PCA is closer
+    FailCollinear,   // collinear-constrained fit is not applicable (e.g. same-sign prongs or no field) or failed
     //
     NStatusesDefined
+  };
+
+  ///< Treatment of 2-prong decays of a massless parent (e.g. photon conversion), whose prongs are collinear at the decay point.
+  ///< The Penalty and Constrained modes are defined for N=2 only, for N>2 they act as Seed.
+  enum CollinearMode : uint8_t {
+    CollinearOff = 0,        // standard fit
+    CollinearSeed = 1,       // standard fit, seeded at the tangency point of the prong circles (same as setCollinear(true))
+    CollinearPenalty = 2,    // Seed + soft chi2 penalty on the difference of the prong directions (phi, tgLambda) at their PCA
+    CollinearConstrained = 3 // fit of the vertex with prongs constrained to have the same position and direction (ndf=3)
   };
 
   static constexpr int getNProngs() { return N; }
@@ -283,7 +294,8 @@ class DCAFitterN
   GPUdi() void setMaxSnp(float s) { mMaxSnp = s; }
   GPUdi() void setMaxStep(float s) { mMaxStep = s; }
   GPUdi() void setMinXSeed(float x) { mMinXSeed = x; }
-  GPUdi() void setCollinear(bool isCollinear) { mIsCollinear = isCollinear; }
+  GPUdi() void setCollinear(bool isCollinear) { mCollinearMode = isCollinear ? CollinearSeed : CollinearOff; }
+  GPUdi() void setCollinearMode(CollinearMode m) { mCollinearMode = m; }
 
   GPUdi() int getNCandidates() const { return mCurHyp; }
   GPUdi() int getMaxIter() const { return mMaxIter; }
@@ -303,6 +315,10 @@ class DCAFitterN
   GPUdi() float getMaxSnp() const { return mMaxSnp; }
   GPUdi() float getMasStep() const { return mMaxStep; }
   GPUdi() float getMinXSeed() const { return mMinXSeed; }
+  GPUdi() CollinearMode getCollinearMode() const { return mCollinearMode; }
+  GPUdi() bool isCollinear() const { return mCollinearMode != CollinearOff; }
+  ///< true if the candidate was obtained by the CollinearConstrained fit (its PCA, PCA covariance and parent track come from that fit)
+  GPUdi() bool isCollinearConstrained(int cand = 0) const { return mCollDone[mOrder[cand]]; }
 
   template <class... Tr>
   GPUd() int process(const Tr&... args);
@@ -329,7 +345,18 @@ class DCAFitterN
   GPUd() bool correctTracks(const VecND& corrX);
   GPUd() bool minimizeChi2();
   GPUd() bool minimizeChi2NoErr();
+  GPUd() bool minimizeChi2Collinear();
   GPUd() bool roughDZCut() const;
+
+  ///< Collinear-penalty (CollinearPenalty mode) helpers
+  GPUdi() bool usePenalty() const { return N == 2 && mCollinearMode == CollinearPenalty; }
+  GPUdi() bool useConstraint() const { return N == 2 && mCollinearMode == CollinearConstrained; }
+  GPUd() void setCollinearPenaltyWeights();
+  GPUd() void getPenaltyKinematics(int i, float& phi, float& dphi, float& d2phi) const;
+  GPUd() double calcCollinearPenalty(float& dPhi) const;
+  GPUd() void addCollinearPenaltyDerivatives();
+  GPUd() void addCollinearPenaltyInfo(MatSym3D& info, int ord) const;
+  GPUd() float getCollinearParentAlpha(int ord, bool sectorAlpha) const;
   GPUd() bool closerToAlternative() const;
   GPUd() bool propagateToX(o2::track::TrackParCov& t, float x);
   GPUd() bool propagateParamToX(o2::track::TrackPar& t, float x);
@@ -404,6 +431,10 @@ class DCAFitterN
     mNIters.fill(0);
     mChi2.fill(-1);
     mFitStatus.fill(FitStatus::None);
+    mCollDone.fill(false);
+    mPenWPhi.fill(0.f);
+    mPenWTgl.fill(0.f);
+    mPenScale.fill(1.f);
   }
 
   GPUdi() static void setTrackPos(Vec3D& pnt, const Track& tr)
@@ -448,6 +479,17 @@ class DCAFitterN
   std::array<int, MAXHYP> mNIters;           // number of iterations for each seed
   std::array<bool, MAXHYP> mTrPropDone{};    // Flag that the tracks are fully propagated to PCA
   std::array<bool, MAXHYP> mPropFailed{};    // Flag that some propagation failed for this PCA candidate
+  // CollinearPenalty mode: weights of the direction difference penalty, per candidate
+  std::array<float, MAXHYP> mPenWPhi{};  // 1/(sig2_phi0 + sig2_phi1), 0 if no penalty
+  std::array<float, MAXHYP> mPenWTgl{};  // 1/(sig2_tgl0 + sig2_tgl1)
+  std::array<float, MAXHYP> mPenScale{}; // conversion of the penalty to the chi2 units: 1 for weighted, ~position variance for abs. DCA
+  // CollinearConstrained mode: results of the constrained fit, per candidate
+  std::array<bool, MAXHYP> mCollDone{};                    // candidate comes from the collinear-constrained fit
+  std::array<float, MAXHYP> mCollX{};                      // X of the vertex in the fit frame
+  std::array<float, MAXHYP> mCollAlpha{};                  // alpha of the fit frame (azimuth of the parent at the seed)
+  std::array<std::array<float, 5>, MAXHYP> mCollPar{};     // parent (neutral) track parameters y,z,snp,tgl,1/pT at mCollX
+  std::array<std::array<float, 15>, MAXHYP> mCollParCov{}; // their covariance
+  std::array<MatSym3D, MAXHYP> mCollVtxCov;                // vertex covariance in the lab frame
   mutable LogLogThrottler mLoggerBadCov{};
   mutable LogLogThrottler mLoggerBadInv{};
   mutable LogLogThrottler mLoggerBadProp{};
@@ -465,7 +507,7 @@ class DCAFitterN
   bool mPropagateToPCA = true;                                                                    // create tracks version propagated to PCA
   bool mUsePropagator = false;                                                                    // use propagator with 3D B-field, set automatically if material correction is requested
   bool mRefitWithMatCorr = false;                                                                 // when doing propagateTracksToVertex, propagate tracks to V0 with material corrections and rerun minimization again
-  bool mIsCollinear = false;                                                                      // use collinear fits when there 2 crossing points
+  CollinearMode mCollinearMode = CollinearOff;                                                    // treatment of collinear prongs of massless parent decay, see CollinearMode
   o2::base::Propagator::MatCorrType mMatCorr = o2::base::Propagator::MatCorrType::USEMatCorrNONE; // material corrections type
   int mMaxIter = 20;                                                                              // max number of iterations
   float mBz = 0;                                                                                  // bz field, to be set by user
@@ -493,7 +535,7 @@ class DCAFitterN
   ///< Activate it by default until the reason for D0 loss will be clarified.
   bool mOldMode = true;
 
-  ClassDefNV(DCAFitterN, 4);
+  ClassDefNV(DCAFitterN, 5);
 };
 
 ///_________________________________________________________________________
@@ -509,7 +551,7 @@ GPUd() int DCAFitterN<N, Args...>::process(const Tr&... args)
   for (int i = 0; i < N; i++) {
     mTrAux[i].set(*mOrigTrPtr[i], mBz);
   }
-  if (!mCrossings.set(mTrAux[0], *mOrigTrPtr[0], mTrAux[1], *mOrigTrPtr[1], mMaxDXYIni, mIsCollinear)) { // even for N>2 it should be enough to test just 1 loop
+  if (!mCrossings.set(mTrAux[0], *mOrigTrPtr[0], mTrAux[1], *mOrigTrPtr[1], mMaxDXYIni, isCollinear())) { // even for N>2 it should be enough to test just 1 loop
     mFitStatus[mCurHyp] = FitStatus::NoCrossing;
     return 0;
   }
@@ -537,7 +579,7 @@ GPUd() int DCAFitterN<N, Args...>::process(const Tr&... args)
     mPCA[mCurHyp][0] = mCrossings.xDCA[ic];
     mPCA[mCurHyp][1] = mCrossings.yDCA[ic];
 
-    if (mUseAbsDCA ? minimizeChi2NoErr() : minimizeChi2()) {
+    if (useConstraint() ? minimizeChi2Collinear() : (mUseAbsDCA ? minimizeChi2NoErr() : minimizeChi2())) {
       mOrder[mCurHyp] = mCurHyp;
       if (mPropagateToPCA && !propagateTracksToVertex(mCurHyp)) {
         continue; // discard candidate if failed to propagate to it
@@ -759,6 +801,9 @@ GPUd() void DCAFitterN<N, Args...>::calcChi2Derivatives()
       }
     }
   }
+  if (usePenalty()) {
+    addCollinearPenaltyDerivatives();
+  }
 }
 
 //__________________________________________________________________________
@@ -791,6 +836,9 @@ GPUd() void DCAFitterN<N, Args...>::calcChi2DerivativesNoErr()
       }
     }
   }
+  if (usePenalty()) {
+    addCollinearPenaltyDerivatives();
+  }
 }
 
 //___________________________________________________________________
@@ -809,6 +857,9 @@ template <int N, typename... Args>
 GPUd() bool DCAFitterN<N, Args...>::recalculatePCAWithErrors(int cand)
 {
   // recalculate PCA as a cov-matrix weighted mean, even if absDCA method was used
+  if (mCollDone[mOrder[cand]]) { // the collinear-constrained fit is already weighted, nothing to recalculate
+    return true;
+  }
   if (isPropagateTracksToVertexDone(cand) && !propagateTracksToVertex(cand)) {
     return false;
   }
@@ -925,7 +976,16 @@ GPUd() o2::math_utils::SMatrix<double, 3, 3, o2::math_utils::MatRepSym<double, 3
   // the minimization (TrackCovI::XRegNone), otherwise the vertex error along the
   // weakly constrained direction would be defined by that dummy term.
   // A singular/ill-conditioned sum is caught below and replaced by a loose dummy.
-  if (mOldMode) { // sum the inverses of the rotated dummy-X track covariances and invert the sum
+  // In the CollinearPenalty mode the penalty adds information along the common prong direction, see addCollinearPenaltyInfo.
+  // This information is meaningful only with the slope-driven longitudinal information of the tracks: the dummy X error of
+  // the mOldMode would define a (much too small) error along the flight direction of collinear prongs. Since the
+  // CollinearPenalty mode has no legacy to reproduce, it always uses the slope-driven information.
+  const int ord = mOrder[cand];
+  if (mCollDone[ord]) { // CollinearConstrained: the covariance comes from the constrained fit
+    return mCollVtxCov[ord];
+  }
+  const bool oldCov = mOldMode && mPenWPhi[ord] <= 0.f;
+  if (oldCov) { // sum the inverses of the rotated dummy-X track covariances and invert the sum
     MatSym3D covm;
     int nAdded = 0;
     for (int i = N; i--;) { // calculate sum of inverses
@@ -949,12 +1009,12 @@ GPUd() o2::math_utils::SMatrix<double, 3, 3, o2::math_utils::MatRepSym<double, 3
   MatSym3D info;
   auto* arrmat = info.Array();
   memset(arrmat, 0, sizeof(info));
-  const int ord = mOrder[cand];
   for (int i = N; i--;) {
     TrackCovI tcov;
-    tcov.set(mCandTr[ord][i], TrackCovI::XRegNone, mOldMode);
+    tcov.set(mCandTr[ord][i], TrackCovI::XRegNone, oldCov);
     addRotatedTrackInfo(arrmat, mTrAux[i], tcov);
   }
+  addCollinearPenaltyInfo(info, ord);
   const double maxDiag = o2::gpu::GPUCommonMath::Max(o2::gpu::GPUCommonMath::Max(info(0, 0), info(1, 1)), info(2, 2));
   const double det2 = info(0, 0) * info(1, 1) - info(1, 0) * info(1, 0);
   const double det3 = info(0, 0) * (info(1, 1) * info(2, 2) - info(2, 1) * info(2, 1)) -
@@ -968,7 +1028,7 @@ GPUd() o2::math_utils::SMatrix<double, 3, 3, o2::math_utils::MatRepSym<double, 3
       // TODO: for the collinear mode the covariance along the (badly defined) common direction
       // may need an extra inflation, calcCollinearInflation() provides a candidate scaling.
       // Kept disabled until validated on data.
-      // if (mIsCollinear) {
+      // if (isCollinear()) {
       //   cov *= calcCollinearInflation(cand);
       // }
       return cov;
@@ -1023,6 +1083,10 @@ GPUdi() double DCAFitterN<N, Args...>::calcChi2() const
     chi2 += res[0] * res[0] * covI.sxx + res[1] * res[1] * covI.syy + res[2] * res[2] * covI.szz +
             2. * (res[0] * res[1] * covI.sxy + res[0] * res[2] * covI.sxz + res[1] * res[2] * covI.syz);
   }
+  if (usePenalty()) {
+    float dPhi;
+    chi2 += calcCollinearPenalty(dPhi);
+  }
   return chi2;
 }
 
@@ -1035,6 +1099,10 @@ GPUdi() double DCAFitterN<N, Args...>::calcChi2NoErr() const
   for (int i = N; i--;) {
     const auto& res = mTrRes[mCurHyp][i];
     chi2 += res[0] * res[0] + res[1] * res[1] + res[2] * res[2];
+  }
+  if (usePenalty()) {
+    float dPhi;
+    chi2 += calcCollinearPenalty(dPhi);
   }
   return chi2;
 }
@@ -1097,7 +1165,7 @@ GPUd() bool DCAFitterN<N, Args...>::propagateTracksToVertex(int icand)
     mCurHyp = ord;
     mCrossIDAlt = -1; // disable alternative check
     auto restore = [this, curHypSav, curCrosIDAlt]() { this->mCurHyp = curHypSav; this->mCrossIDAlt = curCrosIDAlt; };
-    if (!(mUseAbsDCA ? minimizeChi2NoErr() : minimizeChi2())) { // do final propagation
+    if (!(useConstraint() ? minimizeChi2Collinear() : (mUseAbsDCA ? minimizeChi2NoErr() : minimizeChi2()))) { // do final propagation
       restore();
       return false;
     }
@@ -1163,7 +1231,7 @@ GPUd() bool DCAFitterN<N, Args...>::minimizeChi2()
     if (!propagateToX(mCandTr[mCurHyp][i], x)) {
       return false;
     }
-    setTrackPos(mTrPos[mCurHyp][i], mCandTr[mCurHyp][i]);             // prepare positions
+    setTrackPos(mTrPos[mCurHyp][i], mCandTr[mCurHyp][i]);                                     // prepare positions
     if (!mTrcEInv[mCurHyp][i].set(mCandTr[mCurHyp][i], TrackCovI::XRegErrFactor, mOldMode)) { // prepare inverse cov.matrices at starting point
       if (mLoggerBadCov.needToLog()) {
 #ifndef GPUCA_GPUCODE
@@ -1186,6 +1254,9 @@ GPUd() bool DCAFitterN<N, Args...>::minimizeChi2()
   if (mMaxDZIni > 0 && !roughDZCut()) { // apply rough cut on tracks Z difference
     mFitStatus[mCurHyp] = FitStatus::RejTrackRoughZ;
     return false;
+  }
+  if (usePenalty()) {
+    setCollinearPenaltyWeights();
   }
 
   if (!calcPCACoefs()) { // prepare tracks contribution matrices to the global PCA
@@ -1261,6 +1332,9 @@ GPUd() bool DCAFitterN<N, Args...>::minimizeChi2NoErr()
     mFitStatus[mCurHyp] = FitStatus::RejTrackRoughZ;
     return false;
   }
+  if (usePenalty()) {
+    setCollinearPenaltyWeights();
+  }
 
   calcPCANoErr();       // current PCA
   calcTrackResiduals(); // current track residuals
@@ -1329,6 +1403,345 @@ GPUd() bool DCAFitterN<N, Args...>::roughDZCut() const
 
 //___________________________________________________________________
 template <int N, typename... Args>
+GPUd() bool DCAFitterN<N, Args...>::minimizeChi2Collinear()
+{
+  // Fit of the 2 prongs of a massless parent decay (e.g. photon conversion) imposing collinearity at the decay point.
+  // In a common frame (alpha = azimuth of the parent at the seed) and at the vertex X_V both prongs share the
+  // parameters u = (y, z, snp, tgl), while their q/pT stay individual. The fit parameters are
+  //   theta = (dX, y, z, snp, tgl, q/pT_0, q/pT_1),  dX = X_V - X,
+  // with X the common X to which both prongs are propagated: 10 measurements, 7 parameters, ndf = 3.
+  // Linearizing the transport of the shared state from X_V to X:
+  //   s_i(X) = (u, q/pT_i) - dX * ds_i/dX,   ds_i/dX = (snp_i/csp_i, tgl_i/csp_i, crv_i, 0, 0),
+  // the weighted LSQ solution is obtained in one step, then the prongs are moved to X_V and the procedure is iterated
+  // (Gauss-Newton) until |dX| < mMinParamChange.
+  // Since dsnp/dX = crv has opposite signs for opposite charges, the equality of the prong directions constrains the vertex
+  // position along the flight direction, which is only weakly constrained by the DCA of (nearly) collinear prongs.
+  using Vec7D = o2::math_utils::SVector<double, 7>;
+  using Vec5D = o2::math_utils::SVector<double, 5>;
+  using MatSym7D = o2::math_utils::SMatrix<double, 7, 7, o2::math_utils::MatRepSym<double, 7>>;
+  using MatSym5D = o2::math_utils::SMatrix<double, 5, 5, o2::math_utils::MatRepSym<double, 5>>;
+  using Mat57D = o2::math_utils::SMatrix<double, 5, 7, o2::math_utils::MatRepStd<double, 5, 7>>;
+  constexpr int NPar = 7, NMeas = 5;
+  mCollDone[mCurHyp] = false;
+
+  for (int i = N; i--;) { // bring the prongs to the seed, in their own frames
+    mCandTr[mCurHyp][i] = *mOrigTrPtr[i];
+    auto x = mTrAux[i].c * mPCA[mCurHyp][0] + mTrAux[i].s * mPCA[mCurHyp][1]; // X of PCA in the track frame
+    if (x < mMinXSeed) {
+      mFitStatus[mCurHyp] = FitStatus::RejTrackX;
+      return false;
+    }
+    if (!propagateToX(mCandTr[mCurHyp][i], x)) {
+      return false;
+    }
+    setTrackPos(mTrPos[mCurHyp][i], mCandTr[mCurHyp][i]);
+  }
+  if (mMaxDZIni > 0 && !roughDZCut()) { // apply rough cut on tracks Z difference
+    mFitStatus[mCurHyp] = FitStatus::RejTrackRoughZ;
+    return false;
+  }
+  // the constraint along the flight direction requires a neutral parent of 2 charged prongs and a field
+  const auto& trc0 = mCandTr[mCurHyp][0];
+  const auto& trc1 = mCandTr[mCurHyp][1];
+  std::array<float, 3> p0{}, p1{};
+  if (trc0.getCharge() == 0 || trc0.getCharge() + trc1.getCharge() != 0 ||
+      o2::gpu::GPUCommonMath::Abs(trc0.getCurvature(mBz) - trc1.getCurvature(mBz)) < o2::constants::math::Almost0 ||
+      !trc0.getPxPyPzGlo(p0) || !trc1.getPxPyPzGlo(p1)) {
+    mFitStatus[mCurHyp] = FitStatus::FailCollinear;
+    return false;
+  }
+  // common frame
+  const float alpha = o2::gpu::GPUCommonMath::ATan2(p0[1] + p1[1], p0[0] + p1[0]);
+  float sna, csa;
+  o2::gpu::GPUCommonMath::SinCos(alpha, sna, csa);
+  double x = csa * mPCA[mCurHyp][0] + sna * mPCA[mCurHyp][1], xFit = x;
+  std::array<Track, 2> trc = {trc0, trc1};
+  for (int i = 0; i < 2; i++) {
+    if (!trc[i].rotate(alpha) || !trc[i].propagateTo(static_cast<float>(x), mBz)) {
+      mFitStatus[mCurHyp] = FitStatus::FailProp;
+      mPropFailed[mCurHyp] = true;
+      return false;
+    }
+  }
+
+  MatSym7D cov{};
+  Vec7D theta{};
+  double chi2 = 0.;
+  bool converged = false;
+  mNIters[mCurHyp] = 0;
+  do {
+    xFit = x;
+    MatSym7D nrm{};
+    Vec7D rhs{};
+    std::array<MatSym5D, 2> wgh{};
+    std::array<Mat57D, 2> fm{};
+    std::array<Vec5D, 2> meas{};
+    for (int i = 0; i < 2; i++) {
+      const auto& t = trc[i];
+      auto& g = wgh[i];
+      for (int a = 0; a < NMeas; a++) {
+        meas[i][a] = t.getParam(a);
+        for (int b = 0; b <= a; b++) {
+          g(a, b) = t.getCovarElem(a, b);
+        }
+      }
+      if (!g.Invert()) {
+        mFitStatus[mCurHyp] = FitStatus::FailInvCov;
+        return false;
+      }
+      const double cspI = 1. / t.getCsp();
+      auto& f = fm[i]; // d s_i / d theta
+      f(0, 0) = -t.getSnp() * cspI;
+      f(1, 0) = -t.getTgl() * cspI;
+      f(2, 0) = -t.getCurvature(mBz);
+      f(0, 1) = f(1, 2) = f(2, 3) = f(3, 4) = 1.;
+      f(4, 5 + i) = 1.;
+      double gf[NMeas][NPar] = {}; // G_i * F_i
+      for (int k = 0; k < NMeas; k++) {
+        for (int a = 0; a < NPar; a++) {
+          for (int l = 0; l < NMeas; l++) {
+            gf[k][a] += g(k, l) * f(l, a);
+          }
+        }
+      }
+      for (int a = 0; a < NPar; a++) { // accumulate F^T G F and F^T G s
+        for (int k = 0; k < NMeas; k++) {
+          rhs[a] += gf[k][a] * meas[i][k];
+        }
+        for (int b = 0; b <= a; b++) {
+          double s = 0.;
+          for (int k = 0; k < NMeas; k++) {
+            s += f(k, a) * gf[k][b];
+          }
+          nrm(a, b) += s;
+        }
+      }
+    }
+    cov = nrm;
+    if (!cov.Invert() || cov(0, 0) <= 0.) {
+      if (mLoggerBadInv.needToLog()) {
+        printf("fitter %d: error (%ld muted): collinear fit inversion failed\n", mFitterID, mLoggerBadInv.evCount);
+      }
+      mFitStatus[mCurHyp] = FitStatus::FailInvWeight;
+      return false;
+    }
+    theta = cov * rhs;
+    chi2 = 0.;
+    for (int i = 0; i < 2; i++) { // explicit loops: the GPU SMatrix lacks some of the needed expressions
+      double res[NMeas];
+      for (int k = 0; k < NMeas; k++) {
+        res[k] = meas[i][k];
+        for (int a = 0; a < NPar; a++) {
+          res[k] -= fm[i](k, a) * theta[a];
+        }
+      }
+      for (int k = 0; k < NMeas; k++) {
+        for (int l = 0; l < NMeas; l++) {
+          chi2 += res[k] * wgh[i](k, l) * res[l];
+        }
+      }
+    }
+    if (o2::gpu::GPUCommonMath::Abs(theta[0]) < mMinParamChange) {
+      converged = true;
+      break;
+    }
+    x += theta[0]; // move the prongs to the new vertex estimate
+    for (int i = 0; i < 2; i++) {
+      if (!trc[i].propagateTo(static_cast<float>(x), mBz)) {
+        mPropFailed[mCurHyp] = true;
+        mFitStatus[mCurHyp] = FitStatus::FailCorrTracks;
+        return false;
+      }
+    }
+  } while (++mNIters[mCurHyp] < mMaxIter);
+  mFitStatus[mCurHyp] = converged ? FitStatus::Converged : FitStatus::MaxIter;
+
+  // vertex in the lab frame
+  const double xV = xFit + theta[0];
+  mPCA[mCurHyp][0] = csa * xV - sna * theta[1];
+  mPCA[mCurHyp][1] = sna * xV + csa * theta[1];
+  mPCA[mCurHyp][2] = theta[2];
+  if (mPCA[mCurHyp][0] * mPCA[mCurHyp][0] + mPCA[mCurHyp][1] * mPCA[mCurHyp][1] > mMaxR2) {
+    mFitStatus[mCurHyp] = FitStatus::RejRadius;
+    return false;
+  }
+  const double rot[3][3] = {{csa, -sna, 0.}, {sna, csa, 0.}, {0., 0., 1.}}; // vertex covariance R * C_loc * R^T, explicit loops for the GPU
+  for (int a = 0; a < 3; a++) {
+    for (int b = 0; b <= a; b++) {
+      double s = 0.;
+      for (int k = 0; k < 3; k++) {
+        for (int l = 0; l < 3; l++) {
+          s += rot[a][k] * cov(k, l) * rot[b][l];
+        }
+      }
+      mCollVtxCov[mCurHyp](a, b) = s;
+    }
+  }
+
+  // neutral parent at xV: y,z,snp,tgl and 1/pT = 1/(pT0 + pT1) of the collinear prongs. Since the parent parameters are
+  // defined at the fixed X = xV, the uncertainty of the vertex X is transferred to y and z along the parent direction.
+  const double q0 = theta[5], q1 = theta[6], aq0 = o2::gpu::GPUCommonMath::Abs(q0), aq1 = o2::gpu::GPUCommonMath::Abs(q1);
+  const double snp = theta[3], tgl = theta[4];
+  if (aq0 < o2::constants::math::Almost0 || aq1 < o2::constants::math::Almost0 || o2::gpu::GPUCommonMath::Abs(snp) >= o2::constants::math::Almost1) {
+    mFitStatus[mCurHyp] = FitStatus::FailCollinear;
+    return false;
+  }
+  const double ptI = aq0 * aq1 / (aq0 + aq1), cspI = 1. / o2::gpu::GPUCommonMath::Sqrt(static_cast<float>((1. - snp) * (1. + snp)));
+  Mat57D jac{};
+  jac(0, 0) = -snp * cspI;
+  jac(1, 0) = -tgl * cspI;
+  jac(0, 1) = jac(1, 2) = jac(2, 3) = jac(3, 4) = 1.;
+  jac(4, 5) = (q0 > 0. ? 1. : -1.) * ptI * ptI / (q0 * q0); // d(1/pT)/d(q/pT_0)
+  jac(4, 6) = (q1 > 0. ? 1. : -1.) * ptI * ptI / (q1 * q1); // d(1/pT)/d(q/pT_1)
+  mCollX[mCurHyp] = static_cast<float>(xV);
+  mCollAlpha[mCurHyp] = alpha;
+  mCollPar[mCurHyp] = {static_cast<float>(theta[1]), static_cast<float>(theta[2]), static_cast<float>(snp), static_cast<float>(tgl), static_cast<float>(ptI)};
+  for (int a = 0; a < NMeas; a++) { // parent covariance J * cov * J^T
+    for (int b = 0; b <= a; b++) {
+      double s = 0.;
+      for (int k = 0; k < NPar; k++) {
+        for (int l = 0; l < NPar; l++) {
+          s += jac(a, k) * cov(k, l) * jac(b, l);
+        }
+      }
+      mCollParCov[mCurHyp][a * (a + 1) / 2 + b] = static_cast<float>(s);
+    }
+  }
+  mChi2[mCurHyp] = chi2 * NInv;
+  if (mChi2[mCurHyp] >= mMaxChi2) {
+    mFitStatus[mCurHyp] = FitStatus::RejChi2Max;
+    return false;
+  }
+  mCollDone[mCurHyp] = true;
+  return true;
+}
+
+//___________________________________________________________________
+template <int N, typename... Args>
+GPUd() void DCAFitterN<N, Args...>::setCollinearPenaltyWeights()
+{
+  // weights of the CollinearPenalty term, from the prong covariances at the seed
+  float sig2Phi = 0.f, sig2Tgl = 0.f, sig2Pos = 0.f;
+  for (int i = 0; i < 2; i++) {
+    const auto& trc = mCandTr[mCurHyp][i];
+    sig2Phi += trc.getSigmaSnp2() / trc.getCsp2(); // dphi = dsnp/csp
+    sig2Tgl += trc.getSigmaTgl2();
+    sig2Pos += trc.getSigmaY2() + trc.getSigmaZ2();
+  }
+  mPenWPhi[mCurHyp] = sig2Phi > 0.f ? 1.f / sig2Phi : 0.f;
+  mPenWTgl[mCurHyp] = sig2Tgl > 0.f ? 1.f / sig2Tgl : 0.f;
+  // the abs.DCA chi2 of 2 prongs is ~ d^2/2, while the weighted one is ~ d^2/(sig0^2 + sig1^2) with sig^2 the per-coordinate
+  // position variance, hence for the abs.DCA minimization the penalty is scaled by (sig0^2 + sig1^2)/2
+  mPenScale[mCurHyp] = mUseAbsDCA ? 0.25f * sig2Pos : 1.f;
+}
+
+//___________________________________________________________________
+template <int N, typename... Args>
+GPUd() void DCAFitterN<N, Args...>::getPenaltyKinematics(int i, float& phi, float& dphi, float& d2phi) const
+{
+  // lab azimuth of the direction of prong i at its current X (mTrPos) and its 1st and 2nd derivatives over this X.
+  // In the mOldMode mCandTr stays at the seed X while only mTrPos is moved, hence snp is extrapolated (exact for const. Bz)
+  const auto& trc = mCandTr[mCurHyp][i];
+  const float crv = trc.getCurvature(mBz);
+  float snp = trc.getSnp() + crv * static_cast<float>(mTrPos[mCurHyp][i][0] - trc.getX());
+  snp = o2::gpu::GPUCommonMath::Clamp(snp, -o2::constants::math::Almost1, o2::constants::math::Almost1);
+  const float cspI = 1.f / o2::gpu::GPUCommonMath::Sqrt((1.f - snp) * (1.f + snp));
+  phi = trc.getAlpha() + o2::gpu::GPUCommonMath::ASin(snp);
+  dphi = crv * cspI;                // dphi/dx = crv/csp
+  d2phi = dphi * dphi * snp * cspI; // d2phi/dx2 = crv^2 snp/csp^3
+}
+
+//___________________________________________________________________
+template <int N, typename... Args>
+GPUd() double DCAFitterN<N, Args...>::calcCollinearPenalty(float& dPhi) const
+{
+  // penalty on the difference of the prong directions: w_phi*dPhi^2 + w_tgl*dTgl^2 (dTgl does not depend on X for const. Bz)
+  float phi0, phi1, d1, d2, sn, cs;
+  getPenaltyKinematics(0, phi0, d1, d2);
+  getPenaltyKinematics(1, phi1, d1, d2);
+  o2::gpu::GPUCommonMath::SinCos(phi0 - phi1, sn, cs);
+  dPhi = o2::gpu::GPUCommonMath::ATan2(sn, cs);
+  const float dTgl = mCandTr[mCurHyp][0].getTgl() - mCandTr[mCurHyp][1].getTgl();
+  return mPenScale[mCurHyp] * (mPenWPhi[mCurHyp] * dPhi * dPhi + mPenWTgl[mCurHyp] * dTgl * dTgl);
+}
+
+//___________________________________________________________________
+template <int N, typename... Args>
+GPUd() void DCAFitterN<N, Args...>::addCollinearPenaltyDerivatives()
+{
+  // add the derivatives of the penalty over the prongs X, with the factor 1/2 used for the chi2 derivatives
+  float phi0, phi1, d10, d20, d11, d21, dPhi;
+  getPenaltyKinematics(0, phi0, d10, d20);
+  getPenaltyKinematics(1, phi1, d11, d21);
+  calcCollinearPenalty(dPhi);
+  const double w = mPenScale[mCurHyp] * mPenWPhi[mCurHyp];
+  mDChi2Dx[0] += w * dPhi * d10;
+  mDChi2Dx[1] -= w * dPhi * d11;
+  mD2Chi2Dx2[0][0] += w * (d10 * d10 + dPhi * d20);
+  mD2Chi2Dx2[1][1] += w * (d11 * d11 - dPhi * d21);
+  mD2Chi2Dx2[1][0] -= w * d10 * d11;
+}
+
+//___________________________________________________________________
+template <int N, typename... Args>
+GPUd() void DCAFitterN<N, Args...>::addCollinearPenaltyInfo(MatSym3D& info, int ord) const
+{
+  // Information on the vertex position along the common prong direction u brought by the CollinearPenalty:
+  // moving the vertex by ds along u changes dPhi by (crv0*cosLam0 - crv1*cosLam1)*ds.
+  if (N != 2 || mPenWPhi[ord] <= 0.f) {
+    return;
+  }
+  double u[3] = {0., 0., 0.}, dPhiDs = 0.;
+  for (int i = 0; i < 2; i++) {
+    const auto& trc = mCandTr[ord][i];
+    std::array<float, 3> p{};
+    if (!trc.getPxPyPzGlo(p)) {
+      return;
+    }
+    for (int a = 0; a < 3; a++) {
+      u[a] += p[a];
+    }
+    const float cosLam = 1.f / o2::gpu::GPUCommonMath::Sqrt(1.f + trc.getTgl() * trc.getTgl());
+    dPhiDs += (i == 0 ? 1. : -1.) * trc.getCurvature(mBz) * cosLam;
+  }
+  const double u2 = u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
+  if (u2 <= 0.) {
+    return;
+  }
+  const double infoU = mPenWPhi[ord] * dPhiDs * dPhiDs / u2; // includes the normalization of u
+  for (int a = 0; a < 3; a++) {
+    for (int b = 0; b <= a; b++) {
+      info(a, b) += infoU * u[a] * u[b];
+    }
+  }
+}
+
+//___________________________________________________________________
+template <int N, typename... Args>
+GPUd() float DCAFitterN<N, Args...>::getCollinearParentAlpha(int ord, bool sectorAlpha) const
+{
+  // alpha of the frame for the parent from the collinear-constrained fit, following the TrackParCov(xyz, pxpypz,...) convention
+  const float snp = o2::gpu::GPUCommonMath::Clamp(mCollPar[ord][2], -o2::constants::math::Almost1, o2::constants::math::Almost1);
+  const float phiDir = mCollAlpha[ord] + o2::gpu::GPUCommonMath::ASin(snp);
+  const auto& v = mPCA[ord];
+  float alp = phiDir;
+  if (!sectorAlpha && v[0] * v[0] + v[1] * v[1] >= 1.) {
+    alp = o2::gpu::GPUCommonMath::ATan2(static_cast<float>(v[1]), static_cast<float>(v[0]));
+  }
+  if (sectorAlpha) {
+    alp = o2::math_utils::detail::angle2Alpha<float>(alp);
+  }
+  float sn, cs, snd, csd;
+  o2::gpu::GPUCommonMath::SinCos(alp, sn, cs);
+  o2::gpu::GPUCommonMath::SinCos(phiDir, snd, csd);
+  if (cs * csd + sn * snd < 0.f) { // protection against the frame where the parent would have cos(phi)<0
+    alp = sectorAlpha ? o2::math_utils::detail::angle2Alpha<float>(phiDir) : phiDir;
+  }
+  return alp;
+}
+
+//___________________________________________________________________
+template <int N, typename... Args>
 GPUd() bool DCAFitterN<N, Args...>::closerToAlternative() const
 {
   // check if the point current PCA point is closer to the seeding XY point being tested or to alternative see (if any)
@@ -1342,7 +1755,7 @@ template <int N, typename... Args>
 GPUd() void DCAFitterN<N, Args...>::print() const
 {
 #ifndef GPUCA_GPUCODE_DEVICE
-  LOG(info) << N << "-prong vertex fitter in " << (mUseAbsDCA ? "abs." : "weighted") << " distance minimization mode, collinear tracks mode: " << (mIsCollinear ? "ON" : "OFF");
+  LOG(info) << N << "-prong vertex fitter in " << (mUseAbsDCA ? "abs." : "weighted") << " distance minimization mode, collinear tracks mode: " << int(mCollinearMode) << " (0:off 1:seed 2:penalty 3:constrained)";
   LOG(info) << "Bz: " << mBz << " MaxIter: " << mMaxIter << " MaxChi2: " << mMaxChi2 << " MatCorrType: " << int(mMatCorr);
   LOG(info) << "Stopping condition: Max.param change < " << mMinParamChange << " Rel.Chi2 change > " << mMinRelChi2Change;
   LOG(info) << "Discard candidates for : Rvtx > " << getMaxR() << " DZ between tracks > " << mMaxDZIni;
@@ -1368,6 +1781,12 @@ GPUd() void DCAFitterN<N, Args...>::print() const
 template <int N, typename... Args>
 GPUd() o2::track::TrackParCov DCAFitterN<N, Args...>::createParentTrackParCov(int cand, bool sectorAlpha) const
 {
+  const int ord = mOrder[cand];
+  if (mCollDone[ord]) { // neutral parent from the collinear-constrained fit, including the position-momentum correlations
+    o2::track::TrackParCov parent(mCollX[ord], mCollAlpha[ord], mCollPar[ord], mCollParCov[ord], 0);
+    parent.rotate(getCollinearParentAlpha(ord, sectorAlpha)); // on failure stays in the fit frame
+    return parent;
+  }
   std::array<float, o2::track::kLabCovMatSize> covV = {0.};
   std::array<float, 3> pvecV = {0.};
   int q = 0;
@@ -1405,6 +1824,12 @@ GPUd() o2::track::TrackParCov DCAFitterN<N, Args...>::createParentTrackParCov(in
 template <int N, typename... Args>
 GPUd() o2::track::TrackPar DCAFitterN<N, Args...>::createParentTrackPar(int cand, bool sectorAlpha) const
 {
+  const int ord = mOrder[cand];
+  if (mCollDone[ord]) { // neutral parent from the collinear-constrained fit
+    o2::track::TrackPar parent(mCollX[ord], mCollAlpha[ord], mCollPar[ord], 0);
+    parent.rotate(getCollinearParentAlpha(ord, sectorAlpha)); // on failure stays in the fit frame
+    return parent;
+  }
   const auto& trP = getTrack(0, cand);
   const auto& trN = getTrack(1, cand);
   const auto& wvtx = getPCACandidate(cand);
