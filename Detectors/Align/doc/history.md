@@ -1507,3 +1507,21 @@ Found in a code review of `ea32487`; each one checked on the laptop.
   (`badProcPb25.sh`, `badProcTrdTof*.sh`). They now carry the production values: `minPt` 0.4 → 0.8, `useMultiTrackPVConstraint` 1 → 4,
   `extraClsErrY/ZITS` 0.001 → 0.0003, `extraClsErrY/ZTRD` 0.05/1.5, `extraClsErrY/ZTOF` 0.5/0.5. Also changed: `extraClsErrY/ZTPC` 0 → 0.1,
   `CollGBLSeedITSOnly` true → false (no observation recorded for these two). Runs which relied on the old defaults must now set them.
+
+## 2026-12-08: MFT added (forward path anchored on the ITS vertex)
+
+- The MFT is aligned with the same task and Mille output, by a forward path (`processMFT`, doc/MFT.md). Its standalone tracks
+  have their own model (`TrackParCovFwd`); the measurement frame of the chips is the permutation (z, x, y) of the global one, so
+  that the derivative chain of the barrel is reused.
+- Why the vertex: the MFT tracks alone leave the telescope weak modes (shear of the disks ∝ z, common shifts) unconstrained.
+  They are never PV contributors (time association only), but most are prompt: the vertex refitted with ITS (normally fixed) is
+  imposed on those within `MFTMaxDCAPV` (per track or, by default, as an external measurement of composed trajectories), its
+  covariance scaled by the number of records using it since the MFT tracks do not determine it.
+- The matLUT does not cover the MFT: its material is always from TGeo. At B=0 the momentum is that of a pion of fixed pT at the
+  track pseudorapidity (pT is the meaningful scale in the forward direction, not p), `minPMFT` replaces a pT cut.
+- First run on 2 TFs of pp run 569820 (B+, `--track-sources ITS,ITS-TPC,MFT --detectors MFT`): GBL chi2/ndf 1.7 (single), 1.8
+  (composed), 38% of the MFT tracks pass the DCA selection. With `--track-sources ITS,MFT` no vertex could be refitted: most
+  contributors are ITS-TPC. With `MFT` all the ITS-containing sources (`ITS-TPC,ITS-TPC-TRD,ITS-TPC-TOF,
+  ITS-TPC-TRD-TOF,ITS`) are therefore loaded implicitly: 25 of 70 vertices refitted (21 with ITS,ITS-TPC), 374 MFT tracks
+  selected (322), chi2/ndf unchanged. At B=0 (same 2 TFs of the B0 sample) chi2/ndf is 2.6-2.9 (single) and 4.4-4.7 (composed), presumably
+  from the scattering of the fixed-pT momentum assumption; not yet studied.

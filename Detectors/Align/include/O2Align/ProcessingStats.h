@@ -46,6 +46,14 @@ struct ProcessingStats : public TObject {
   std::array<uint32_t, 6> nTRDLrPoints{0};    // number of TRD points per layer contribuing
   uint32_t nTPCPoints{0};                     // number of TPC points contribuing
   uint32_t nTOFPoints{0};                     // number of TOF points contribuing
+  std::array<uint32_t, 10> nMFTLrPoints{0};   // number of MFT points per layer (half-disk plane) contribuing
+
+  // MFT (forward) tracks, see doc/MFT.md
+  uint32_t nMFTTrc{0};            // selected MFT tracks submitted for refit and GBL processing
+  uint32_t nMFTTrcPVSel{0};       // MFT tracks passing the DCA selection to the refitted PV (treated as its contributors)
+  uint32_t nMFTTrcMultiPVAcc{0};  // MFT tracks accepted by a composed multi-track PV GBL fit
+  uint32_t nMFTTrcSinglePVAcc{0}; // MFT tracks accepted by a single-track GBL fit with PV constraint
+  uint32_t nMFTTrcNoPVAcc{0};     // MFT tracks accepted by a single-track GBL fit without PV constraint
 
   std::map<int, uint32_t> nTrcByLabel;              // number of tracks accepted by GBL fit, indexed by the int label of the volume they belong to
   std::map<int, std::string> labelToSymName;        // optional symbolic name of the volume corresponding to the int label
@@ -58,7 +66,7 @@ struct ProcessingStats : public TObject {
   TH1F createStatHisto(const std::string& pattern) const;
   void Print(Option_t* option = "") const override;
 
-  ClassDefOverride(ProcessingStats, 5);
+  ClassDefOverride(ProcessingStats, 6);
 };
 } // namespace o2::align
 

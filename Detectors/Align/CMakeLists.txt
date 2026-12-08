@@ -28,19 +28,25 @@ o2_add_library(Align
                        src/DetectorTPC.cxx
                        src/DetectorTRD.cxx
                        src/DetectorTOF.cxx
+                       src/DetectorMFT.cxx
                        src/SensorITS.cxx
                        src/SensorTPC.cxx
                        src/SensorTRD.cxx
                        src/SensorTOF.cxx
+                       src/SensorMFT.cxx
+                       src/FwdTrackFit.cxx
                        src/MisalignmentUtils.cxx
                        src/AlignmentTypes.cxx
                        src/TimeSlotsSet.cxx
                        src/WeakModes.cxx
                        src/ProcessingStats.cxx
                        src/AlignmentSpec.cxx
+                       src/AlignmentSpecFwd.cxx
                PUBLIC_LINK_LIBRARIES O2::MathUtils
                                      O2::Steer
                                      O2::ITSBase
+                                     O2::MFTBase
+                                     O2::DataFormatsMFT
                                      O2::ITSMFTSimulation
                                      $<$<BOOL:${ENABLE_UPGRADES}>:O2::ITS3Reconstruction>
                                      O2::TRDBase
@@ -131,5 +137,7 @@ o2_add_test_root_macro(varia/drawITSAlignableVolumes.C
                        PUBLIC_LINK_LIBRARIES O2::DetectorsBase O2::ITSBase
                        LABELS align)
 
-# helper scripts and macros, installed to share/Detectors/Align/scripts
-o2_data_file(COPY scripts DESTINATION Detectors/Align)
+# helper scripts and macros, installed to share/Detectors/Align/scripts, keeping the executable bits of the scripts
+# (o2_data_file installs the directory without the source permissions)
+install(DIRECTORY scripts DESTINATION ${CMAKE_INSTALL_DATADIR}/Detectors/Align USE_SOURCE_PERMISSIONS)
+file(COPY scripts DESTINATION ${CMAKE_BINARY_DIR}/stage/${CMAKE_INSTALL_DATADIR}/Detectors/Align)

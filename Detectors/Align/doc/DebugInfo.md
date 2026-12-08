@@ -56,6 +56,15 @@ GBL fit. It is the seed of the GBL linearization; the GBL correction is not appl
 | `gblRefCorr[5]` | the GBL correction to the reference state at the reference point, in the GBL order (q/pt, snp, tgl, Y, Z): the fitted q/pt is `t.getQ2Pt() + t.gblRefCorr[0]`; zero at B=0 (no curvature parameter) or if not available |
 | `points` | `std::vector<DbgPoint>`, the points of the GBL trajectory in the order GBL sees them (from the innermost outward) |
 
+### MFT tracks
+
+The MFT tracks (`t.gid.getSource()` is `MFT`) use the forward model in the same layout: `X` is the z of the reference point,
+`alpha` is 0 and the 5 parameters are (x, y, φ, tanλ, q/pt) in place of (Y, Z, snp, tgl, q/pt), likewise in `inputPar` and
+`kfInnerPar`; `gblRefCorr` is in the order (q/pt, φ, tanλ, x, y). Their points have `x` = z of the point, `alpha` = 0, `snp` = φ,
+the measured `y`, `z` being the global x, y; the kinks are along φ and tanλ. The extra scatterer-only point is at the
+X/X0-weighted mean z of its step, see [MFT.md](MFT.md). Their `kfFit` is that of the KF refit over the MFT clusters only, w/o the
+vertex point: ndf = 2 n<sub>cls</sub> − 5 (− 4 at B=0, q/pt not being constrained).
+
 ## `DbgTrack::points`: `DbgPoint`
 
 One `DbgPoint` per **GBL point**, which is not the same as one per cluster:
@@ -72,7 +81,7 @@ One `DbgPoint` per **GBL point**, which is not the same as one per cluster:
 
 | Member | Meaning |
 |---|---|
-| `det` | detector index of [Detector.h](../include/O2Align/Detector.h): 0 = PVT (the vertex), 1 = ITS, 2 = TPC, 3 = TRD, 4 = TOF; -1 for the scatterer-only points |
+| `det` | detector index of [Detector.h](../include/O2Align/Detector.h): 0 = PVT (the vertex), 1 = ITS, 2 = TPC, 3 = TRD, 4 = TOF, 5 = MFT; -1 for the scatterer-only points |
 | `sens` | sensor ID within the detector (the volume ID of the Millepede label), -1 for the vertex |
 | `lr` | detector-specific layer-like index (ITS layer, TPC pad row group, ...) |
 | `flags` | `HasMeas` (1): has a measurement; `HasKink` (2): has a scatterer, the kinks are defined; `IsVertex` (4): the primary vertex; `ITSOverlap` (8): the cluster is on an ITS overlap; `SamePoint` (16): a further measurement on the GBL point of the previous entry |
