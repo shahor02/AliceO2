@@ -102,8 +102,9 @@ Detector specifics:
   [doc/Cosmics.md](doc/Cosmics.md).
 - **TPC**: only the drift calibration is aligned (see below).
 - **MFT**: standalone forward tracks constrained by the vertex refitted with ITS, see [doc/MFT.md](doc/MFT.md). With `MFT` the
-  ITS clusters are always loaded; `--track-sources` must contain `MFT`, `ITS` and the sources with ITS of the vertex contributors (e.g.
-  `ITS-TPC,ITS-TPC-TRD,ITS-TPC-TOF,ITS-TPC-TRD-TOF,ITS,MFT`). If ITS is in no `--detectors` combination its DOFs are all fixed,
+  ITS clusters are always loaded; `--track-sources` must contain `MFT` and the sources with ITS of the vertex contributors (e.g.
+  `ITS-TPC,ITS-TPC-TRD,ITS-TPC-TOF,ITS-TPC-TRD-TOF,ITS,MFT`), `ITS` itself being required only with the PV constraint
+  (`AlignParams.usePVConstraintMinTracks > 0`, the default). If ITS is in no `--detectors` combination its DOFs are all fixed,
   if there is no barrel combination the mean vertex is not aligned.
 
 ## What defines an alignment

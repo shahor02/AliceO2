@@ -112,15 +112,16 @@ WorkflowSpec defineDataProcessing(ConfigContext const& cfg)
         provided = srcTrc[src] && (GID::getSourceDetectorsMask(src) & comb) == comb;
       }
       if (!provided) {
-        LOGP(warn, "No --track-sources entry contains all the detectors of the --detectors combination {}", DetID::getNames(comb, '-'));
         if (fatal) {
           LOGP(fatal, "--track-sources {} cannot provide the --detectors combination {}", srcTracks, DetID::getNames(comb, '-'));
+        } else {
+          LOGP(warn, "No --track-sources entry contains all the detectors of the --detectors combination {}", DetID::getNames(comb, '-'));
         }
       }
     }
-    // the PV refit (constraint of the barrel and of the MFT tracks) and the barrel tracks with ITS use the standalone ITS tracks of
-    // the vertex contributors, loaded only with the ITS source
-    const bool needsITSTracks = dets[GID::MFT] || (srcTrc & GID::getSourcesMask("ITS-TPC,ITS-TPC-TRD,ITS-TPC-TOF,ITS-TPC-TRD-TOF")).any();
+    // the PV refit (constraint of the barrel and of the MFT tracks) uses the standalone ITS tracks of the vertex contributors,
+    // loaded only with the ITS source; it needs them only if ITS is aligned (refitPV is a no-op otherwise) or for the MFT tracks
+    const bool needsITSTracks = dets[GID::MFT] || (dets[GID::ITS] && (srcTrc & GID::getSourcesMask("ITS-TPC,ITS-TPC-TRD,ITS-TPC-TOF,ITS-TPC-TRD-TOF")).any());
     if (fatal && o2::align::Params::Instance().usePVConstraintMinTracks > 0 && needsITSTracks && !srcTrc[GID::ITS]) {
       LOGP(fatal, "The PV constraint (AlignParams.usePVConstraintMinTracks > 0) needs the ITS source in --track-sources for the ITS refit of the vertex");
     }

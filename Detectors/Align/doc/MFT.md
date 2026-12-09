@@ -21,8 +21,7 @@ built. `--track-sources` is used as given: it must contain `MFT`, `ITS` (the sta
 the other sources with ITS of the PV contributors (typically `ITS-TPC,ITS-TPC-TRD,ITS-TPC-TOF,ITS-TPC-TRD-TOF`). Processing data
 is fatal if a `--detectors` combination is a subset of the detectors of no `--track-sources` entry, or, with the PV constraint, if
 `ITS` is missing. The ITS (barrel) tracks are processed only if `ITS` is in a `--detectors` combination; if it is in none, all
-the DOFs of the ITS branch are fixed, whatever `dofConfigJson` frees, since they have no data. Likewise, if no `--detectors`
-combination is a barrel one, the mean vertex (PVT) is not built: it is constrained only by the barrel vertex records. The ITS vertex is then the fixed
+the DOFs of the ITS branch are fixed, whatever `dofConfigJson` frees, since they have no data. The ITS vertex is then the fixed
 reference of the MFT telescope and anchors its weak modes (e.g. the shear of the disks proportional to z), which the MFT tracks
 alone do not constrain.
 

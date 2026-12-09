@@ -358,6 +358,13 @@ bool AlignmentSpec::getCosmicHitAvailability(const o2::dataformats::TrackCosmics
 
 // An upper bound can include detectors that will later be dropped, so test for an allowed subset.
 // The final contribution still has to pass isAcceptedDetCombination's exact-mask check.
+bool AlignmentSpec::canFormDetCombination(DetID::mask_t available) const
+{
+  return mDetCombinations.empty() || std::any_of(mDetCombinations.begin(), mDetCombinations.end(), [&](auto required) {
+           return (available & required) == required;
+         });
+}
+
 // the barrel tracks are processed if a --detectors combination (any if none) is not the MFT, whose combinations contain only it
 bool AlignmentSpec::withBarrelTracks() const
 {
@@ -384,13 +391,6 @@ void AlignmentSpec::fixImplicitITS()
   if (nFixed > 0) {
     LOGP(warn, "ITS is loaded only for the vertex of the MFT tracks: its {} DOFs freed by dofConfigJson are fixed", nFixed);
   }
-}
-
-bool AlignmentSpec::canFormDetCombination(DetID::mask_t available) const
-{
-  return mDetCombinations.empty() || std::any_of(mDetCombinations.begin(), mDetCombinations.end(), [&](auto required) {
-           return (available & required) == required;
-         });
 }
 
 // Collect both legs with track-dependent quantities evaluated from their references. Drop only the points
