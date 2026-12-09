@@ -88,10 +88,12 @@ Long64_t ProcessingStats::Merge(TCollection* collection)
 
 std::string ProcessingStats::asString() const
 {
-  auto str = fmt::format("TF={}, PV={} PVRefitAcc={} PVGBLAcc={} trc={} trcMultiPVAcc={} trcSinglePVAcc={} trcNoPVAcc={}",
+  // trc/trcMultiPVAcc/trcSinglePVAcc/trcNoPVAcc are the barrel (non-MFT) track counters, nPVGBLAcc the PVs with a successful
+  // composed barrel GBL fit; both are 0 with no barrel --detectors combination (e.g. MFT-only runs)
+  auto str = fmt::format("TF={}, PV={} PVRefitAcc={} PVGBLAcc={}\n\tBarrel: trc={} trcMultiPVAcc={} trcSinglePVAcc={} trcNoPVAcc={}",
                          nTF, nPV, nPVRefitAcc, nPVGBLAcc, nTrc, nTrcMultiPVAcc, nTrcSinglePVAcc, nTrcNoPVAcc);
   if (nMFTTrc) {
-    str += fmt::format(", MFT: trc={} trcPVSel={} trcMultiPVAcc={} trcSinglePVAcc={} trcNoPVAcc={}",
+    str += fmt::format("\n\tMFT: trc={} trcPVSel={} trcMultiPVAcc={} trcSinglePVAcc={} trcNoPVAcc={}",
                        nMFTTrc, nMFTTrcPVSel, nMFTTrcMultiPVAcc, nMFTTrcSinglePVAcc, nMFTTrcNoPVAcc);
   }
   return str;
