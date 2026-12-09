@@ -173,6 +173,10 @@ void AlignmentSpec::refitMFTTracks(std::vector<FwdTrack>& tracks)
 void AlignmentSpec::assignMFTTracksToVertices(const std::vector<std::optional<PVertex>>& refitPVs, std::vector<FwdTrack>& tracks, const std::vector<std::vector<int>>& candidates)
 {
   int nSel = 0;
+  // per track, the DCA of every candidate vertex (not only the retained one): used only to fill the "mftdca" debug tree below,
+  // e.g. to check a systematic mismatch between the ITS (vertex) and MFT frames. Filled in the parallel loop (each track owns
+  // its own slot, no race), written to mDBGOut (not thread safe) only afterwards, serially.
+  std::vector<std::vector<MFTDcaCandidate>> dcaDbg(mDBGOut ? tracks.size() : 0);
 #ifdef WITH_OPENMP
 #pragma omp parallel for schedule(dynamic) num_threads(mNThreads) reduction(+ : nSel)
 #endif
@@ -186,11 +190,14 @@ void AlignmentSpec::assignMFTTracksToVertices(const std::vector<std::optional<PV
     float bestChi2 = std::numeric_limits<float>::max();
     float bestDCA = std::numeric_limits<float>::max();
     for (const int ivref : candidates[itr]) {
-      float dca = 0.f, chi2 = 0.f;
-      if (!track.getVertexDCA(*refitPVs[ivref], dca, chi2)) {
+      float dca = 0.f, chi2 = 0.f, dcaX = 0.f, dcaY = 0.f;
+      if (!track.getVertexDCA(*refitPVs[ivref], dca, chi2, &dcaX, &dcaY)) {
         continue;
       }
       const bool pass = dca <= mParams->MFTMaxDCAPV && (mParams->MFTMaxDCAChi2PV <= 0.f || chi2 <= mParams->MFTMaxDCAChi2PV);
+      if (!dcaDbg.empty()) {
+        dcaDbg[itr].push_back({ivref, dca, dcaX, dcaY, chi2, pass});
+      }
       if (pass && chi2 < bestChi2) {
         bestChi2 = chi2;
         track.vtxRef = ivref;
@@ -210,6 +217,38 @@ void AlignmentSpec::assignMFTTracksToVertices(const std::vector<std::optional<PV
     }
   }
   mProcessingStats.nMFTTrcPVSel += nSel;
+  for (size_t itr = 0; itr < dcaDbg.size(); ++itr) {
+    if (!dcaDbg[itr].empty() && selectForDebug()) {
+      writeMFTDcaDbg(tracks[itr], refitPVs, dcaDbg[itr]);
+    }
+  }
+}
+
+// the "mftdca" tree: the DCA (and its (X,Y) components) of an MFT track to every candidate vertex it was tested against, pass
+// or fail, e.g. to check a systematic offset between the ITS (vertex) and MFT frames
+void AlignmentSpec::writeMFTDcaDbg(const FwdTrack& track, const std::vector<std::optional<PVertex>>& refitPVs, const std::vector<MFTDcaCandidate>& cands)
+{
+  for (const auto& c : cands) {
+    const auto& vtx = *refitPVs[c.ivref];
+    (*mDBGOut) << "mftdca"
+               << "gid=" << track.gid
+               << "ivref=" << c.ivref
+               << "pass=" << c.pass
+               << "retained=" << (c.ivref == track.vtxRef)
+               << "dca=" << c.dca
+               << "dcaX=" << c.dcaX
+               << "dcaY=" << c.dcaY
+               << "chi2=" << c.chi2
+               << "phi=" << track.kfInnerPar.getPhi()
+               << "tanl=" << track.kfInnerPar.getTanl()
+               << "pt=" << track.kfInnerPar.getPt()
+               << "vtxX=" << vtx.getX()
+               << "vtxY=" << vtx.getY()
+               << "vtxZ=" << vtx.getZ()
+               << "tfCounter=" << mTimeInfo.tfCounter
+               << "runNumber=" << mTimeInfo.runNumber
+               << "\n";
+  }
 }
 
 // The PV constraint of the MFT tracks of one vertex, as useMultiTrackPVConstraint for the barrel (see AlignmentSpec::constrainWithVertex

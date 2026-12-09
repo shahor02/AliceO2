@@ -264,7 +264,7 @@ Eigen::Matrix3d getVertexCovariance(const o2::dataformats::VertexBase& vtx)
 }
 } // namespace
 
-bool FwdTrack::getVertexDCA(const o2::dataformats::VertexBase& vtx, float& dca, float& chi2) const
+bool FwdTrack::getVertexDCA(const o2::dataformats::VertexBase& vtx, float& dca, float& chi2, float* dcaX, float* dcaY) const
 {
   auto trDCA = kfInnerPar;
   if (!fwd::propagateToZ(trDCA, vtx.getZ(), true, true)) {
@@ -277,9 +277,15 @@ bool FwdTrack::getVertexDCA(const o2::dataformats::VertexBase& vtx, float& dca, 
   cov(0, 1) += c(0, 1);
   cov(1, 0) += c(0, 1);
   cov(1, 1) += c(1, 1);
-  const Eigen::Vector2d d(trDCA.getX() - vtx.getX(), trDCA.getY() - vtx.getY());
+  const Eigen::Vector2d d(trDCA.getX() - vtx.getX(), trDCA.getY() - vtx.getY()); // global X, Y offset of the track at z_v wrt the vertex
   dca = static_cast<float>(d.norm());
   chi2 = cov.determinant() > 0. ? static_cast<float>(d.dot(cov.inverse() * d)) : 1e9f;
+  if (dcaX) {
+    *dcaX = static_cast<float>(d(0));
+  }
+  if (dcaY) {
+    *dcaY = static_cast<float>(d(1));
+  }
   return true;
 }
 

@@ -98,8 +98,9 @@ struct FwdTrack {
   /// kfFit.chi2 (reset: the seed covariance and the chi2 are reset before the fit). The fit is done on a copy.
   bool fitTrack(int frameStart, int frameStop, bool reset = false, int eLossSign = 0);
 
-  /// distance at the vertex z of the inner KF state to the vertex, and its chi2 with the track and vertex covariances
-  bool getVertexDCA(const o2::dataformats::VertexBase& vtx, float& dca, float& chi2) const;
+  /// distance at the vertex z of the inner KF state to the vertex, and its chi2 with the track and vertex covariances;
+  /// dcaX, dcaY (optional): the global X, Y components of the offset (track minus vertex) at z_v
+  bool getVertexDCA(const o2::dataformats::VertexBase& vtx, float& dca, float& chi2, float* dcaX = nullptr, float* dcaY = nullptr) const;
 
   /// update with the vertex point, stored in info[0], starting from kfInnerPar; on failure info[0] is invalid and the
   /// state is kfInnerPar. kfFit is not changed. covScale: scale of the vertex covariance in the KF update only, see Track::updateWithVertex

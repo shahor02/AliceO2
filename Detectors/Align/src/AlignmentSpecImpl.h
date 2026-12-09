@@ -166,6 +166,13 @@ bool ridderColumn(const Params& params, const gbl::Vector5d& x0, int iPar, const
 }
 } // namespace detail
 
+/// the DCA of an MFT track to one candidate vertex (pass or fail), for the "mftdca" debug tree only, see writeMFTDcaDbg
+struct MFTDcaCandidate {
+  int ivref;
+  float dca, dcaX, dcaY, chi2;
+  bool pass;
+};
+
 class AlignmentSpec final : public Task
 {
  public:
@@ -369,6 +376,8 @@ class AlignmentSpec final : public Task
   // attach every track to the candidate vertex with the smallest DCA chi2 among those passing the DCA cuts (contributor), else
   // vtxRef = -1 (not constrained; invalidated with PVContributorsOnly)
   void assignMFTTracksToVertices(const std::vector<std::optional<PVertex>>& refitPVs, std::vector<FwdTrack>& tracks, const std::vector<std::vector<int>>& candidates);
+  // the "mftdca" debug tree: the DCA of one track to every candidate vertex it was tested against (pass or fail)
+  void writeMFTDcaDbg(const FwdTrack& track, const std::vector<std::optional<PVertex>>& refitPVs, const std::vector<MFTDcaCandidate>& cands);
   // the GBL trajectories of the MFT tracks attached to one vertex (vtx: the refitted vertex, null if none), following useMultiTrackPVConstraintMFT
   void buildMFTVertexTrajectories(const PVertex* vtx, std::vector<FwdTrack*>& tracks, std::vector<gbl::GblTrajectory>& gblTraj);
   // forward counterparts of fillGBLPoints/buildGBLTrack/buildGBLVertex/getTransportJacobian. vtxCovScale: scale of the covariance of

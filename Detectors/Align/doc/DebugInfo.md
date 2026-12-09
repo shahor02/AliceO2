@@ -65,6 +65,25 @@ the measured `y`, `z` being the global x, y; the kinks are along φ and tanλ. T
 X/X0-weighted mean z of its step, see [MFT.md](MFT.md). Their `kfFit` is that of the KF refit over the MFT clusters only, w/o the
 vertex point: ndf = 2 n<sub>cls</sub> − 5 (− 4 at B=0, q/pt not being constrained).
 
+### `mftdca`: the DCA of every MFT track to every candidate vertex
+
+A separate tree, independent of the `gbltrack` one and of `AlignParams.debugTracksFraction`'s `FwdTrack`-to-GBL bookkeeping, but
+using the same random sampling (`AlignmentSpec::selectForDebug`): one row per (MFT track, candidate vertex) pair tested in
+`assignMFTTracksToVertices`, pass or fail, i.e. it also covers the tracks that end up in `nMFTTrcNoPVAcc` with no vertex point at
+all. Useful e.g. to check a systematic offset between the ITS (vertex) and MFT frames from the `dcaX`/`dcaY` distributions (their
+mean), rather than just the inflated `dca` one.
+
+| field | |
+|---|---|
+| `gid` | the MFT track's `GlobalTrackID` |
+| `ivref` | the candidate vertex reference index (of that TF) |
+| `pass` | the candidate passed `MFTMaxDCAPV`/`MFTMaxDCAChi2PV` |
+| `retained` | `ivref` is the vertex the track was finally attached to (`vtxRef`), i.e. the smallest-chi2 passing one, or, if none passed, the closest candidate (informative only) |
+| `dca`, `dcaX`, `dcaY` | the transverse distance (cm) at z of the vertex, and its global X, Y components (track − vertex) |
+| `chi2` | the DCA chi2 with the track and vertex covariances |
+| `phi`, `tanl`, `pt` | the track's `kfInnerPar` (the state w/o the vertex) |
+| `vtxX`, `vtxY`, `vtxZ` | the candidate vertex position |
+
 ## `DbgTrack::points`: `DbgPoint`
 
 One `DbgPoint` per **GBL point**, which is not the same as one per cluster:
