@@ -67,6 +67,7 @@ Long64_t ProcessingStats::Merge(TCollection* collection)
     }
     nMFTTrc += other->nMFTTrc;
     nMFTTrcPVSel += other->nMFTTrcPVSel;
+    nMFTPVGBLAcc += other->nMFTPVGBLAcc;
     nMFTTrcMultiPVAcc += other->nMFTTrcMultiPVAcc;
     nMFTTrcSinglePVAcc += other->nMFTTrcSinglePVAcc;
     nMFTTrcNoPVAcc += other->nMFTTrcNoPVAcc;
@@ -88,13 +89,13 @@ Long64_t ProcessingStats::Merge(TCollection* collection)
 
 std::string ProcessingStats::asString() const
 {
-  // trc/trcMultiPVAcc/trcSinglePVAcc/trcNoPVAcc are the barrel (non-MFT) track counters, nPVGBLAcc the PVs with a successful
-  // composed barrel GBL fit; both are 0 with no barrel --detectors combination (e.g. MFT-only runs)
-  auto str = fmt::format("TF={}, PV={} PVRefitAcc={} PVGBLAcc={}\n\tBarrel: trc={} trcMultiPVAcc={} trcSinglePVAcc={} trcNoPVAcc={}",
-                         nTF, nPV, nPVRefitAcc, nPVGBLAcc, nTrc, nTrcMultiPVAcc, nTrcSinglePVAcc, nTrcNoPVAcc);
+  // trc/trcMultiPVAcc/trcSinglePVAcc/trcNoPVAcc/PVGBLAcc are the barrel (non-MFT) counters, 0 with no barrel --detectors
+  // combination (e.g. MFT-only runs); the MFT path has its own track and PV counters, nMFT*
+  auto str = fmt::format("TF={}, PV={} PVRefitAcc={}\n\tBarrel: trc={} trcMultiPVAcc={} trcSinglePVAcc={} trcNoPVAcc={} PVGBLAcc={}",
+                         nTF, nPV, nPVRefitAcc, nTrc, nTrcMultiPVAcc, nTrcSinglePVAcc, nTrcNoPVAcc, nPVGBLAcc);
   if (nMFTTrc) {
-    str += fmt::format("\n\tMFT: trc={} trcPVSel={} trcMultiPVAcc={} trcSinglePVAcc={} trcNoPVAcc={}",
-                       nMFTTrc, nMFTTrcPVSel, nMFTTrcMultiPVAcc, nMFTTrcSinglePVAcc, nMFTTrcNoPVAcc);
+    str += fmt::format("\n\tMFT: trc={} trcPVSel={} trcMultiPVAcc={} trcSinglePVAcc={} trcNoPVAcc={} PVGBLAcc={}",
+                       nMFTTrc, nMFTTrcPVSel, nMFTTrcMultiPVAcc, nMFTTrcSinglePVAcc, nMFTTrcNoPVAcc, nMFTPVGBLAcc);
   }
   return str;
 }
@@ -102,7 +103,7 @@ std::string ProcessingStats::asString() const
 TH1F ProcessingStats::createStatHisto(const std::string& pattern) const
 {
   const geomutils::VolumePattern volumePattern(pattern);
-  constexpr int nBaseCounters = 13;
+  constexpr int nBaseCounters = 14;
   constexpr int nDetectorCounters = 7 + 7 + 6 + 2 + 10;
   int nVolumeCounters{0};
   for (const auto& [label, count] : nTrcByLabel) {
@@ -116,9 +117,9 @@ TH1F ProcessingStats::createStatHisto(const std::string& pattern) const
   TH1F histogram("Stats", fmt::format("statistics: {}", pattern).c_str(), nCounters + nVolumeCounters, 0., nCounters + nVolumeCounters);
   histogram.SetDirectory(nullptr);
   const uint32_t counterValues[] = {nTF, nPV, nPVRefitAcc, nPVGBLAcc, nTrc, nTrcMultiPVAcc, nTrcSinglePVAcc, nTrcNoPVAcc,
-                                    nMFTTrc, nMFTTrcPVSel, nMFTTrcMultiPVAcc, nMFTTrcSinglePVAcc, nMFTTrcNoPVAcc};
+                                    nMFTTrc, nMFTTrcPVSel, nMFTPVGBLAcc, nMFTTrcMultiPVAcc, nMFTTrcSinglePVAcc, nMFTTrcNoPVAcc};
   const char* counterNames[] = {"nTF", "nPV", "nPVRefitAcc", "nPVGBLAcc", "nTrc", "nTrcMultiPVAcc", "nTrcSinglePVAcc", "nTrcNoPVAcc",
-                                "nMFTTrc", "nMFTTrcPVSel", "nMFTTrcMultiPVAcc", "nMFTTrcSinglePVAcc", "nMFTTrcNoPVAcc"};
+                                "nMFTTrc", "nMFTTrcPVSel", "nMFTPVGBLAcc", "nMFTTrcMultiPVAcc", "nMFTTrcSinglePVAcc", "nMFTTrcNoPVAcc"};
   int bin{1};
   for (size_t iCounter = 0; iCounter < nBaseCounters; ++iCounter) {
     histogram.SetBinContent(bin, counterValues[iCounter]);

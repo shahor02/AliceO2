@@ -281,10 +281,17 @@ void AlignmentSpec::buildMFTVertexTrajectories(const PVertex* vtx, std::vector<F
   const bool singlesUsed = !(vtx && mode == 3);
   const double nUses = static_cast<double>(nGroupsUsable) + static_cast<double>(singlesUsed ? singleWithVtx.size() : lone.size());
   const double vtxCovScale = mParams->scalePVCovMFTWithNUses ? std::max(1., nUses) : 1.;
+  bool pvAccepted = false;
   for (const auto& group : groups) {
     if (!group.empty()) {
-      mProcessingStats.nMFTTrcMultiPVAcc += buildGBLVertexFwd(group, *vtx, vtxCovScale, gblTraj);
+      if (const auto nAccepted = buildGBLVertexFwd(group, *vtx, vtxCovScale, gblTraj); nAccepted > 0) {
+        pvAccepted = true;
+        mProcessingStats.nMFTTrcMultiPVAcc += nAccepted;
+      }
     }
+  }
+  if (pvAccepted) {
+    ++mProcessingStats.nMFTPVGBLAcc;
   }
   for (auto* track : (singlesUsed ? singleWithVtx : lone)) {
     if (buildGBLTrackFwd(*track, 0, vtxCovScale, gblTraj)) {

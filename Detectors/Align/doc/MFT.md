@@ -120,8 +120,9 @@ Shared with the barrel: `usePVConstraintMinTracks`, `PVZCut`, `PVContributorsOnl
 ## Output and statistics
 
 The MFT trajectories go to the same `mp2data.bin`; the log reports them as `MFT single-track` / `MFT multi-track` GBL summaries.
-`ProcessingStats` counts `nMFTTrc` (selected), `nMFTTrcPVSel` (passing the DCA selection), `nMFTTrcMultiPVAcc`,
-`nMFTTrcSinglePVAcc`, `nMFTTrcNoPVAcc` and the points per MFT layer `nMFTLrPoints`. `MilleRes` writes `MFT_alignment.root` (and
+`ProcessingStats` counts `nMFTTrc` (selected), `nMFTTrcPVSel` (passing the DCA selection), `nMFTPVGBLAcc` (vertices with at least
+one successful composed MFT GBL fit, the MFT counterpart of the barrel `nPVGBLAcc`), `nMFTTrcMultiPVAcc`, `nMFTTrcSinglePVAcc`,
+`nMFTTrcNoPVAcc` and the points per MFT layer `nMFTLrPoints`. `MilleRes` writes `MFT_alignment.root` (and
 `ITS_alignment.root` of the implicit ITS branch, unchanged if ITS is fixed). In the debug tree the MFT tracks follow the forward
 convention described in [DebugInfo.md](DebugInfo.md#mft-tracks). In the weak-modes and closure reports the "layer" of an MFT sensor
 is its disk.
