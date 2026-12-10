@@ -272,7 +272,7 @@ The scripts in [scripts/](scripts) are driven by environment variables (`ALG*`, 
 | `label_mille_results.py` | attaches volume names to the parameters of `millepede.res` |
 | `runCheckResid.sh` | checkResid study with the alignment under test |
 | `CreateTimeSlots.C` | time-slot JSON for `MVTimeSlotsJson`/`VDTimeSlotsJson` |
-| `drawWeakModes.C`, `getSagitta.C`, `drawHBShift.C`, `TRDTOFResid.C` | plots of the diagnostics above |
+| `drawWeakModes.C`, `getSagitta.C`, `drawHBShift.C`, `TRDTOFResid.C`, `MFTResid.C` | plots of the diagnostics above |
 | `skimCosmExt.sh/.C` | selection of cosmics for the `cosmic-ext` input |
 
 ## Building

@@ -1545,3 +1545,193 @@ Found in a code review of `ea32487`; each one checked on the laptop.
   above).
 - Convention made explicit (also in `CLAUDE.md`): any `Detectors/Align` change or finding is recorded here, in
   `doc/history.md`, not only in a code comment or feature doc.
+
+## 2026-12-10: what the MFT tracks measure wrt the ITS vertex, and the first-iteration DOF config
+
+Context: Mille data of the full B0 and B+ samples (`/data1/mftAlg/mille_B0`, `mille_BPlus`, 10 lanes, `--detectors MFT`)
+produced with the wide-open `doc/MFT_RB_all.json` (all 6 DOFs of all 1229 volumes, 7374 parameters) and
+`debugTracksFraction=0.1`, on top of the `CDBIni` geometry that already carries the hand-made MFT top-volume TX/TY of the
+previous entry. Per lane: 325k MFT tracks selected, 119k passing the vertex DCA cut and entering composed trajectories
+(~8.9k vertices), 189k fitted w/o vertex; GBL chi2/ndf 2.2 (single) and 1.6 (composed). The question was which DOFs to
+free first so as not to feed the weak modes.
+
+- The hand-made TX/TY correction worked: in the new `mftdca` tree the retained pairs have `dcaX` mean −6 µm, `dcaY` −7 µm
+  (was −320 / +1810 µm). The geometry snapshots (02:09) predate the Mille runs (02:19→02:37), so the binaries are
+  consistent with that geometry.
+- **Geometry facts that drive the DOF choice** (from the aligned geometry of `CDBIni`): the `MFT` top volume's origin is at
+  **z = 0**, i.e. at the nominal IP, with identity rotation; the halves are at z = −46 with identity rotation; the
+  half-disk frames of half 1 are **rotated by π about z** (as `ITSUHalfBarrel1`), those of half 0 are not, and local z is
+  along the beam for every disk; the chips span r ∈ [3.4, 16.1] cm, z ∈ [−45.3, −77.6] cm, hence
+  **t = z/r ∈ [−15.5, −4.0]**, never near 0. No MFT track crosses both halves: the two halves are disjoint telescopes
+  sharing only the vertex, so each carries its own copy of every gauge mode and a single equation over the whole branch is
+  blind to the antisymmetric half.
+- **A rotation about the IP is not a null direction.** It is absorbed by the track slopes only for a point-like vertex at
+  z = 0; the non-absorbed part is α·z_v. The retained pairs have ⟨z_v⟩ = −0.55 cm with RMS **5.0 cm** (the ±15 cm is the
+  `PVZCut` range), so the breaking lever is 5 cm against the ~60 cm of a plain translation — a factor ~12 in displacement
+  observability, not infinity, and σ(α) ≈ 0.05 µrad statistically with 1.2M vertex-constrained tracks. More generally
+  **σ(z_v)/⟨|z|⟩ ≈ 8 % is the universal weak-mode breaking factor of the MFT**: it breaks every field ∝ z — the shear,
+  `zScaling`, and the whole ray space r·F(φ, t), whose ray character presupposes the apex at the vertex.
+- **Measured on B0** from `mftdca` profiles vs `vtxZ` (retained pairs, pol1 over |z_v| < 12 cm): dcaY offset
+  +0.1 ± 0.9 µm, slope **+12.48 ± 0.18 µm/cm → tilt about X ≈ 1.25 mrad (70σ)**; dcaX offset −6.7 ± 0.8 µm, slope
+  −1.85 ± 0.17 µm/cm → tilt about Y ≈ 0.19 mrad; dcaR offset +51.6 ± 0.9 µm, slope +3.34 ± 0.18 µm/cm (cone);
+  dcaT offset +39.0 ± 0.8 µm, slope −4.60 ± 0.17 µm/cm (twist). The dcaR offset is **not** a radial displacement: against
+  s = 1/|tanl| it rises linearly, +11 µm at |tanλ| = 15.6 to +120 µm at |tanλ| = 4.5, fitting to intercept −44 ± 3 µm
+  (r-independent radial) and slope **+796 ± 21 µm = a common longitudinal offset of ≈ 0.8 mm** of the MFT wrt the
+  ITS-vertex frame. To be confirmed on B+ — a propagation or `meanPtB0MFT` artefact would not reproduce it.
+- Hence `RX`, `RY`, `TZ` of the MFT frame have large, well-measured corrections waiting and must be **free** in the first
+  iteration. The only rotation that remains a genuine gauge mode is **`RZ` / `curl`**: no z enters it, so the z_v spread
+  does not help; the vertex sees it only through the transverse vertex position r_v ~ tens of µm against a ~10 cm lever,
+  i.e. ~10⁻³ of the displacement it produces.
+- **First-iteration config**, `/data1/mftAlg/MFT_RB_iter1.json`: MFT free in TX,TY,TZ,RX,RY; the halves in TX,TY with
+  `groupModes: ["curl","globalTilt_x","globalTilt_y"]` (one group per half); the half-disks in TX,TY,RZ. 39 free
+  parameters, 12 constraints (2 top-level mean TX,TY over the halves, 4 half-level over their disks, 6 group equations).
+  `groupModesRelToRoots` (default) removes the halves' free TX,TY from the mode fields, so the group equations pin each
+  half's curl and the in-plane shear of its disks while leaving the measured half offsets free; `globalTilt`/`curl` are
+  `e × r` about the **global** origin, which for the MFT is the IP, so they are exactly the gauge fields. No
+  `globalModes` on top: the two per-half groups tile them exactly (rank defect). The steering files for this config can be
+  regenerated from the existing binaries with `--output MilleSteer` alone — fixed DOFs are written with presigma −1.
+- **Gap found: a parent rotation realised by its children's translations gets no mean equation.** Freeing `RX`,`RY` at the
+  *half* level (the half-dependent part of the dcaY slope, 18.35 vs 6.53 µm/cm, suggests a few × 0.1 mrad of relative
+  half tilt) makes the half's `RX` degenerate with its disks' `TY` ∝ (z_d + 46), broken only by the unreproducible
+  Δz = α·y part, i.e. at the ~2 % level. Neither available operator writes the breaking equation: the transported
+  `pinChildrenMean: ["RX","RY"]` is dropped because `maxChildrenCoupling` counts only couplings *of the same kind*, and
+  j(RX, RZ) = 0 between the parallel MFT frames, while `groupModes` with `groupModesRelToRoots` is skipped because
+  `globalTilt` restricted to that half then *is* a free rigid motion of the half. The cut's rationale concerns the
+  opposite direction (a parent translation reached through children rotations about their own origins, which move no
+  sensors); the fix is to make `maxChildrenCoupling` asymmetric — for a parent rotation, count the contributors'
+  translations, whose lever arm genuinely displaces the sensors. Until then the half tilts stay fixed.
+- **Applicability of the ITS weak-mode constraints to the MFT.** The mode library is geometric (coefficients from each
+  volume's `L2G` and its sensors' box corners) and needs no forward-specific code, but: (a) the null space is the ray
+  space r·F(φ, t) in all three components, so `radialScaling`, `curl`, `zScaling`, `globalTilt`, both harmonic families
+  and the p = 1 polar members are the MFT's weak modes, while — unlike in the ITS — the **p = 0 polar members and
+  `globalShift_x/_y` are well measured**, an r-independent displacement being a direct DCA shift; (b) `twist` and
+  `bowing` are not null for the MFT (they need F ∝ r, which no track can absorb), and `sagitta` is broken at B = 0, where
+  `GblTrajectory` is built without a curvature parameter; (c) with |t| ∈ [4, 15.5] of one sign, the t^k families are
+  nearly collinear across the branch and `WeakModesDiag` will report them strongly correlated and mostly undetermined;
+  (d) at half-disk granularity most of the list is simply unrealisable (a rigid disk cannot dilate or squash itself), so
+  the warnings are expected and 6 group equations suffice; (e) **`rayModes` needs re-tuning for the MFT**: the default
+  `tMax` = 4.0 puts every MFT sensor in the single edge cell, and `tMax` ≈ 16 with `nT` ≈ 32 gives Δt = 1.0, matched to
+  the ±0.5–1.5 smearing of a track's effective t by σ(z_v); `nPhi` must be even with `phi0` = 0 so that the cell
+  boundaries fall on the half boundary at φ = 0, π. For the MFT a (φ, t) cell is naturally multi-radius (one radius per
+  disk, ~3–5 cm span), so no `rEdges`/`combineRanges` is needed. It is the tool for the ladder/chip iterations, not for
+  this one.
+- **What limits these directions is not statistics but the ITS.** The MFT tilt and cone are measured through the z_v
+  dependence of a vertex refitted with the ITS, so the MFT inherits the ITS's own tilt and cone weak modes one-to-one (an
+  ITS rotation about X by β makes the reported vertex y vary as β·z_v, indistinguishable from an MFT tilt). Statistics is
+  nowhere near the limit (0.05 µrad vs the 1250 µrad measured). Hence the preference for carrying these directions at the
+  top/half level, where they are a handful of numbers that can be re-attributed later, over letting them distribute over
+  the disks.
+- **First pede run of this config failed with `Rank defect = 1664 for global matrix`** (`/data1/mftAlg/solA0V0`), and the
+  cause is not the constraint design — pede reports `Rank of product matrix of constraints is 12 for 12 constraint
+  equations`, i.e. the 12 equations are independent — but the parameter file: **a volume matched by no rule of
+  `dofConfigJson` gets no `RigidBodyDOFSet` at all and is therefore not written to `mp2param.txt`**, not even as fixed.
+  With the first config the file had 79 lines (the 13 matched volumes, 39 free + 39 fixed) while `mp2data.bin`, recorded
+  with the wide-open `MFT_RB_all.json`, carries derivative columns for all 1229 volumes: pede created a free parameter
+  for every ladder and chip label it found (`nTotalGl = 7146`, `nVarGlob = 7107`), most of them without usable
+  information. `scripts/label_mille_results.py` marks them `! N/A` in `millepede_labeled.res`, since they have no entry in
+  the parameter file — the quickest way to spot the problem. The result was correspondingly meaningless (MFT top-level
+  TY = −5.4 mm, TZ = −6.5 mm).
+  Fix: a first rule `{ "match": "MFT_0/.*", "rigidBody": "fixed" }` in `/data1/mftAlg/MFT_RB_iter1.json`, which gives every
+  volume of the branch a DOF set with all 6 DOFs fixed (presigma −1), the three rules below overriding the 13 volumes they
+  match; a top-level `"defaults": { "rigidBody": "fixed" }` would do the same for every branch. **Generally: whenever the
+  steering files are regenerated against a config narrower than the one `mp2data.bin` was recorded with, every level the
+  binary carries must be matched by a rule, if only to fix it.**
+
+## 2026-12-10: MFT residual histograms (`scripts/MFTResid.C`) and the helpers shared with `TRDTOFResid.C`
+
+With the geometry corrected by the first pede solution (`/data1/mftAlg/solA0V0`) the debug trees were regenerated
+(`/data1/mftAlg/solA0V0/milleDebug/mille_B0`, `mille_BPlus`) and needed the forward counterpart of `TRDTOFResid.C`.
+
+- **`scripts/MFTResid.C`** fills the MFT points of the `gbltrack` tree into an `o2::HistoManager` and draws several of them
+  superimposed, in the same two-function style (`MFTResid` / `drawMFTResid`) and with the same `CheckResidConfig` `ext_*`
+  keys as the barrel macro. The residuals of an MFT point are in the global (X, Y); they are rotated into the components
+  the alignment modes act along — radial `dr` and azimuthal `r·dphi` (`resFrame = 1` keeps the global dX, dY).
+- The binning follows what each component measures. Per **ladder**, both components go vs **1/|tg λ|** of the track: for a
+  track from the vertex that is r/|z − z_v| at the cluster, the lever arm that separates a radial displacement of a
+  half-disk from a longitudinal one. Per **half-disk**, both go vs the **azimuth of the cluster** over all its ladders,
+  where a transverse shift (TX, TY) shows as a cos/sin modulation and a rotation RZ as a constant r·dphi. The per-ladder
+  summaries (mean and sigma vs ladder, one pad per half-disk) and the distributions of the per-chip and per-ladder mean
+  residuals complete the set.
+- **The per-ladder 1/|tg λ| limits cannot be taken from the geometry.** Derived from the ladder's radial extent and an
+  assumed ±10 cm vertex-z span they left 30–50 % of the points in the underflow of the outer-disk ladders (a ladder of the
+  outermost disk spans r ≈ 4 to 10 cm, and the σ(z_v) = 5 cm Gaussian has tails well past 10 cm), and widening the
+  assumption emptied the upper bins instead. The macro therefore pre-scans the tree once and takes, per ladder, the mean
+  ± `nSigT` RMS of 1/|tg λ| (the geometric estimate stays only as the fallback for a ladder with too few points). All five
+  bins are then populated for every ladder.
+- The two halves cover disjoint azimuthal half-planes (verified on the data: half 0 fills φ ∈ (−180°, 0), half 1 the
+  other), so the azimuth axis of a half-disk is restricted to its own span, taken from the chip positions.
+- Only the per-ladder summary pages have abutting pads: the columns of the azimuthal and of the per-ladder pages do not
+  share an X axis (each ladder has its own 1/|tg λ| range), so their axis labels ran into each other and they are drawn as
+  a plain grid of framed pads instead.
+- The fitting and drawing helpers that are not detector-specific moved to **`scripts/ResidHistoUtils.h`**, included by both
+  macros: the chain and `HistoManager` loading, `FitSlicesY` with the profile fallback, the whole-distribution fit, the
+  median/MAD ranges, and the generic 4-row page of abutting pads that `drawSummaryPage` now wraps. `TRDTOFResid.C` keeps
+  its behaviour; the only visible change is that the manager-loading warnings and the automatic colors/markers come from
+  `loadManagers`.
+- Compiling either macro picked up, in an environment where the obsolete standalone `O2Align` project is still loaded, its
+  installed `O2Align/AlignmentDbg.h`, which declared `namespace o2::alignrs` and made `o2::align::DbgTrack` unknown. That
+  project (superseded by this module) was renamed to `o2::align` throughout and reinstalled, so its headers no longer
+  shadow these ones with a different namespace.
+- **Added on the same day: the dcaX, dcaY at the PV and their profiles vs Z_PV (±10 cm), from the `mftdca` tree**, IDs
+  `400000`/`400100` `+ icomp*10`, one page of four pads.
+- **No selection on the composed trajectories is needed for these, and none on `pass`/`retained` is wanted.** `mftdca` is
+  written in `assignMFTTracksToVertices`, which runs *before* `buildMFTVertexTrajectories`: the dca of every row comes from
+  `kfInnerPar`, the KF refit over the MFT clusters alone, while the vertex enters the reference state only later, in
+  `updateWithVertex`, for the tracks put in a composed trajectory or given a vertex point. **Every row is therefore already
+  free of any vertex bias**, whatever `useMultiTrackPVConstraintMFT` / `maxTracksPerMultiTrackPVMFT` do with the track
+  afterwards — and membership in a composed trajectory is not even recorded in the tree (it depends on the per-vertex order
+  of the tracks, decided after it is written).
+- The first version instead kept the tracks compatible with **no** candidate vertex (those having no `retained` row, since
+  `retained` is `ivref == vtxRef` and `vtxRef` stays −1 for them). That is a selection on the dca itself: the cut is
+  `dca = hypot(dcaX, dcaY) > MFTMaxDCAPV`, so each component came out with a hole at zero and two symmetric peaks — a
+  biased picture, of 27.8 % (B0) / 23.3 % (B+) of the tracks. The default is now **all** the (track, candidate vertex)
+  pairs (`dcaSel = 0`); `dcaSel = 1` reproduces the no-vertex selection and `dcaSel = 2` keeps the retained pairs, the
+  opposite bias (`|dca| < MFTMaxDCAPV`).
+- With all the pairs the distributions are single-peaked and symmetric (drawn with a log Y: a ~100 µm core on tails out to
+  the cm, the wrong-vertex combinatorics) and show **no** significant residual ITS-to-MFT frame offset after the first
+  solution: means +15/+17 µm in X/Y (B0) and +21/+5 µm (B+) from the profile over |z_v| < 10 cm, with slopes vs Z_PV
+  −0.7 ± 1.8 / −2.4 ± 1.9 µm/cm (B0) and +2.3 ± 2.0 / +4.1 ± 2.0 µm/cm (B+). (The same fit on the earlier, biased selection
+  gave offsets of +79/+40 µm and slopes of −10 ± 6 µm/cm, i.e. the bias was not harmless.)
+
+## 2026-12-10: MFT alignment iteration 1 assessed, configuration for iteration 2
+
+The residuals of the geometry corrected by the first MFT solution (`/data1/mftAlg/solA0V0`, DOF config
+`/data1/mftAlg/MFT_RB_iter1.json`) were compared with those of the initial CCDB geometry
+(`/data1/mftAlg/CDBIni`) with `scripts/MFTResid.C`, B0 and B+ separately (unbiased residuals). The numbers below are
+per half-disk fits of the histograms of the managers: ⟨dr⟩ and ⟨rΔφ⟩ vs φ to `p0 + p1 cos φ + p2 sin φ` (radial
+breathing, ΔX, ΔY, and the RZ constant), and the slope of ⟨dr⟩ vs 1/|tg λ| of every ladder (that slope is the ladder's
+Δz).
+
+- **The in-plane modes are closed.** Mean of |value| over the 10 half-disks (B0, before → after): ΔX 2.0 → **0.2** µm,
+  ΔY 3.9 → 2.4 µm, rΔφ₀ 1.2 → 1.1 µm, and the per-disk pattern of the initial geometry (h0d2 ΔX/ΔY = +2.7/+6.3 µm, …)
+  is gone. The scatter of the mean residual over the chips went 4.4 → 3.7 µm (dr) and 3.2 → 2.5 µm (rΔφ), over the
+  ladders 3.7 → 2.8 and 2.8 → 2.1 µm. σ(dr) is unchanged at 14–22 µm per ladder: it is the resolution, not the
+  misalignment. B+ reproduces B0 everywhere, so the solution is not a field-dependent artefact.
+- **The out-of-plane half-disk modes are untouched**, as iteration 1 intended (level 2 freed only TX, TY, RZ):
+  ⟨|ΔZ|⟩ 8.7 → 7.9 µm, and two half-disks dominate it unchanged — h1d1 ΔY/ΔZ −6.9/−13.8 → −7.8/−16.1 µm, h1d2
+  +7.0/+21.6 → +7.8/+23.2 µm (B+: the same within a µm). pede moved those two disks by less than 2.3 µm in TX/TY, i.e.
+  it had nothing in-plane to fix: the effect is a z displacement/tilt. Fitting the per-ladder Δz field of a half-disk to
+  `TZ + RX·y − RY·x` gives h1d1 ≈ −170 µm / +2.7 mrad and h1d2 ≈ +120 µm / −1.6 mrad (B+ −145/+2.4 and +106/−1.4) —
+  **to be read as one Δz field of ±100–170 µm across those disks**, since within a half TZ and RX are strongly
+  anti-correlated: a half spans 180° in φ, so y keeps one sign.
+- The ladder and chip levels are already at 2.1–3.7 µm, i.e. an order below the open z effect: freeing them is a later
+  step, not the next one.
+- Two things not to align away. The peripheral 3-chip ladders at r = 13–16 cm of disks 3–4 (ladders 15/16, and 0/32/33
+  of disk 4) have σ(dr) 42–95 µm and, at B+, σ(rΔφ) 190–280 µm with 1100–2000 entries each: the track prediction at the
+  edge of the acceptance, worse at B+ where q/pt is fitted. Their fitted means (up to +175 µm for h1d3 lad 15) come from
+  a gaussian fit to a markedly non-gaussian distribution and are not displacements. Independently, pede rejected
+  **10.65 %** of the records on the local-fit χ² (3.3 % to 17.1 % depending on the file) with Σχ²/ndf = 0.91: a tail
+  problem (outlier clusters, pileup), `extraClsErr{X,Y}MFT` being already 10 µm. At the 2 µm level of a ladder/chip step
+  that is the dominant error source and should be understood first.
+- **Iteration 2** (`/data1/mftAlg/MFT_RB_iter2.json`) therefore keeps the structure of iteration 1 and frees the
+  out-of-plane DOFs: TZ, RX, RY of the half-disks, and the same three at the half level so that the hierarchical mean
+  constraint of that level pins the common part of its 5 half-disks while the global z scale and tilt stay at level 0,
+  where the vertex measures them (iteration 1: TZ −683 ± 1.5 µm, RX 1427 ± 2.8 µrad). `globalTilt_x/y` are dropped from
+  the halves' `groupModes`: with the half's own RX, RY free the transported mean constraint already removes the
+  "disk TY graded in z vs half tilt" degeneracy — that is what its jacobian cross-terms are for — and keeping both
+  writes a second equation for the same direction. `curl` stays, RZ at level 0 being the only true null direction left.
+  To verify: pede's `Rank of product matrix of constraints is N for N constraint equations` must stay equal (12 for 12
+  in iteration 1), the new TZ/RX/RY errors should land at the µm / tens-of-µrad level with a large per-half TZ–RX
+  correlation, and the h1d1/h1d2 Δz must collapse in the next `MFTResid` pass. Fallback if the rank drops or the fit
+  runs away along TZ–RX: keep the halves fixed in TZ/RX/RY and pin the disks with
+  `"pinChildrenMeanNoCross": ["TZ","RX","RY"]` on the half rule, leaving the common z motion at level 0 only.

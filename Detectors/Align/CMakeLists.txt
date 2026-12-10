@@ -119,6 +119,10 @@ o2_add_test_root_macro(scripts/drawWeakModes.C
 o2_add_test_root_macro(scripts/getSagitta.C
                        LABELS align)
 
+o2_add_test_root_macro(scripts/MFTResid.C
+                       PUBLIC_LINK_LIBRARIES O2::Align O2::CommonUtils O2::DetectorsBase O2::GlobalTrackingStudy O2::MFTBase
+                       LABELS align)
+
 o2_add_test_root_macro(scripts/printAlignableVolumes.C
                        LABELS align)
 
