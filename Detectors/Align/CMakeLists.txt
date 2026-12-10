@@ -70,7 +70,8 @@ if(OpenMP_CXX_FOUND)
 endif()
 
 o2_target_root_dictionary(Align
-                          HEADERS include/O2Align/Params.h
+                          HEADERS include/O2Align/Label.h
+                                  include/O2Align/Params.h
                                   include/O2Align/DOFSet.h
                                   include/O2Align/Volume.h
                                   include/O2Align/Constraint.h

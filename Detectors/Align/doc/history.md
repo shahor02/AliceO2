@@ -1525,3 +1525,23 @@ Found in a code review of `ea32487`; each one checked on the laptop.
   ITS-TPC-TRD-TOF,ITS`) are therefore loaded implicitly: 25 of 70 vertices refitted (21 with ITS,ITS-TPC), 374 MFT tracks
   selected (322), chi2/ndf unchanged. At B=0 (same 2 TFs of the B0 sample) chi2/ndf is 2.6-2.9 (single) and 4.4-4.7 (composed), presumably
   from the scattering of the fixed-pT momentum assumption; not yet studied.
+
+## 2026-12-10: `mftdca` debug tree, a large B=0 ITS/MFT vertex-frame offset, and `ALG*` script fixes
+
+- Added a new `mftdca` tree to `debug_alg.root` (`AlignmentSpecFwd.cxx`): one row per (MFT track, candidate vertex) pair
+  tested in `assignMFTTracksToVertices`, pass or fail, with the signed (X,Y) DCA components (not only its magnitude,
+  as the existing `gbltrack` tree records) — needed to tell a coherent frame shift from an inflated spread, and to see
+  the many MFT tracks that never reach GBL fitting (no `gbltrack` entry) because they fail the vertex DCA cut.
+- On a larger B=0 (B0) sample this showed a large, coherent offset: `dcaX` mean ≈ -0.032 cm, `dcaY` mean ≈ +0.181 cm
+  (`/data1/mftAlg/dcaB0.pdf`), i.e. a genuine MFT-vs-(ITS vertex) frame mismatch at B=0, not just a spread from the
+  fixed-pT momentum assumption. Checked by hand-building a `millepede.res` with only the MFT top-volume TX/TY labels set
+  to the opposite of the observed means and converting it to `MFT_alignment.root`/a CCDB snapshot with `solPede.sh`
+  (`ALGPedeDone=1`, skipping the `pede` call) on top of the `CDBIni` geometry used to produce the Mille data; script kept
+  as `/data1/mftAlg/mille_B0/_data1_mftAlg_data_B0/mkAlignObj.sh` for reuse. Not yet re-checked against data.
+- Fixed `o2data2mille.sh`'s `mp2data_*.bin` merge, which ran unconditionally whenever per-lane files existed, ignoring
+  `ALGMergeMilleData`; it is now gated on `ALGMergeMilleData == "1"` as documented.
+- Added `ALGDbgFrac` (default `0.1`) to `setenv_align.sh`/`algwfProc.sh`, driving `AlignParams.debugTracksFraction` in the
+  default `ALGConfString` — previously only settable via `ALGExtraConf`, easy to forget when debugging a new sample (as
+  above).
+- Convention made explicit (also in `CLAUDE.md`): any `Detectors/Align` change or finding is recorded here, in
+  `doc/history.md`, not only in a code comment or feature doc.
