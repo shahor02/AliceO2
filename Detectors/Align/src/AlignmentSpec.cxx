@@ -281,7 +281,6 @@ double toQ2PtCorrection(double dqp, double dtgl, double q2pt, double tgl)
 }
 } // namespace
 
-
 void AlignmentSpec::init(InitContext& ic)
 {
   mLane = ic.services().get<const o2::framework::DeviceSpec>().inputTimesliceId;
