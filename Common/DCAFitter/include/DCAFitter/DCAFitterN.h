@@ -488,9 +488,9 @@ class DCAFitterN
   // settings of the last process call, reused by the refit in propagateTracksToVertex even if changed after process
   CollinearMode mCollModeUsed = CollinearOff; // collinear mode
   float mMaxChi2Used = 100;                   // chi2 cut
-  std::array<float, MAXHYP> mPenWPhi{};  // 1/(sig2_phi0 + sig2_phi1), 0 if no penalty
-  std::array<float, MAXHYP> mPenWTgl{};  // 1/(sig2_tgl0 + sig2_tgl1)
-  std::array<float, MAXHYP> mPenScale{}; // conversion of the penalty to the chi2 units: 1 for weighted, ~position variance for abs. DCA
+  std::array<float, MAXHYP> mPenWPhi{};       // 1/(sig2_phi0 + sig2_phi1), 0 if no penalty
+  std::array<float, MAXHYP> mPenWTgl{};       // 1/(sig2_tgl0 + sig2_tgl1)
+  std::array<float, MAXHYP> mPenScale{};      // conversion of the penalty to the chi2 units: 1 for weighted, ~position variance for abs. DCA
   // CollinearConstrained mode: results of the constrained fit, per candidate
   std::array<bool, MAXHYP> mCollDone{};                    // candidate comes from the collinear-constrained fit
   std::array<float, MAXHYP> mCollX{};                      // X of the vertex in the fit frame
