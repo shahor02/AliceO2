@@ -578,7 +578,6 @@ class MatchTPCITS
     return rof < int(mITSTrackROFContMapping.size()) ? mITSTrackROFContMapping[rof] : mITSTrackROFContMapping.back();
   }
 
-
   ///< convert TPC time bin to microseconds
   float tpcTimeBin2Z(float tbn) const { return tbn * mTPCBin2Z; }
 
