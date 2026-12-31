@@ -25,6 +25,9 @@ o2_add_library(GlobalTrackingStudy
                        src/TrackMCStudyConfig.cxx
                        src/TrackMCStudyTypes.cxx
                        src/TPCClusterSearch.cxx
+                       src/TPCACMatcher.cxx
+                       src/TPCACMatchParams.cxx
+                       src/TPCACMatchStudy.cxx
                        src/CheckResidSpec.cxx
                        src/CheckResidConfig.cxx
                        src/HistoManager.cxx
@@ -52,6 +55,8 @@ o2_target_root_dictionary(GlobalTrackingStudy
                                   include/GlobalTrackingStudy/CheckResidConfig.h
                                   include/GlobalTrackingStudy/HistoManager.h
                                   include/GlobalTrackingStudy/V0FullOutputParams.h
+                                  include/GlobalTrackingStudy/MergedTPCTrack.h
+                                  include/GlobalTrackingStudy/TPCACMatchParams.h
                           LINKDEF src/GlobalTrackingStudyLinkDef.h
 )
 
@@ -63,6 +68,11 @@ o2_add_executable(study-workflow
 o2_add_executable(study-workflow
                   COMPONENT_NAME tpc-track
                   SOURCES src/tpc-track-study-workflow.cxx
+                  PUBLIC_LINK_LIBRARIES O2::GlobalTrackingStudy)
+
+o2_add_executable(study-workflow
+                  COMPONENT_NAME tpc-ac-match
+                  SOURCES src/tpc-ac-match-study-workflow.cxx
                   PUBLIC_LINK_LIBRARIES O2::GlobalTrackingStudy)
 
 o2_add_executable(study-workflow

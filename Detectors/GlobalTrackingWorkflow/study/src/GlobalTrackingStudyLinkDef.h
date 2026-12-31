@@ -52,4 +52,9 @@
 
 #pragma link C++ class o2::HistoManager + ;
 
+#pragma link C++ class o2::trackstudy::MergedTPCTrack + ;
+#pragma link C++ class std::vector < o2::trackstudy::MergedTPCTrack> + ;
+#pragma link C++ class o2::trackstudy::TPCACMatchParams + ;
+#pragma link C++ class o2::conf::ConfigurableParamHelper < o2::trackstudy::TPCACMatchParams> + ;
+
 #endif
